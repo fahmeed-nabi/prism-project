@@ -17,6 +17,7 @@ import http.client
 import json
 import logging
 import re
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +40,17 @@ _RUN_PATH = re.compile(r"^/run/([A-Za-z0-9_.\-]+)(/.*)$")
 _HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding",
                 "keep-alive", "proxy-connection", "te", "upgrade"}
 _SCALE_EMA = 0.5
+
+
+class QuietServer(ThreadingHTTPServer):
+    """Threading server that ignores clients dropping keep-alive connections."""
+
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
 
 
 class Gateway:
@@ -96,9 +108,7 @@ class Gateway:
         class Handler(_Handler):
             gw = gateway
 
-        server = ThreadingHTTPServer((host, port), Handler)
-        server.daemon_threads = True
-        return server
+        return QuietServer((host, port), Handler)
 
 
 class _Handler(BaseHTTPRequestHandler):
