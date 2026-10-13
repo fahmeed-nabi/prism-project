@@ -1,0 +1,133 @@
+\documentclass[10.5pt]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype,amsmath,amssymb}
+\usepackage{titlesec,enumitem,booktabs,tabularx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+
+\setlist{itemsep=0pt,topsep=2pt}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\intextsep}{6pt}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Prism: Measuring and Selecting Context and I/O Optimizations for AI Agents}\\[3pt]
+CS 6501: AI Systems - Project Proposal, Theme 3\\
+Fahmeed Nabi, pmd4nd
+\end{center}
+
+\section{Motivation and Problem Statement}
+Coding-agent harnesses (e.g., Claude Code) put long histories and entire tool outputs into context, preload every tool schema, and use frontier models for bulk I/O work. Many tools now target these costs: tool-output compression (Headroom~[1], RTK~[2]), sandboxed execution and indexed retrieval (context-mode~[3]), and delegation to cheaper models (Spotify shunt~[4]). Each one ships its own harness integrations, its own metrics, and its own evaluation. The result is a fragmented ecosystem: techniques are re-integrated for every harness, and there is no shared layer in which to plug them in, compare them, or combine them. Three gaps follow from this, and each one motivates a part of Prism's design:
+\begin{enumerate}
+  \item \textbf{No common measurement:} Each optimization is evaluated by its own authors, on its own workload, with a metric local to that optimization (e.g., RTK reports shell output removed). The problem is not that these tools are weak, but that their results cannot be compared, and none answers the end-to-end question: did the agent finish the task for less money and time? A common framework can measure every optimization (third-party, harness-native, or Prism's own) with the same accounting on the same tasks.
+  \item \textbf{Hidden recovery cost:} Reversible compression and delegation shift cost to later turns, when the agent pays to get the information back. No existing tool reports this; a framework that owns the reference/expand path can count it the same way for every technique.
+  \item \textbf{Prompt-cache cost:} Prompt caching can substantially reduce agentic API costs~[5], but compaction and masking change the cached request prefix and reduce cache reuse. An optimization that removes context tokens may not reduce total cost once cache writes, cache reads, and lost reuse are counted. Only a layer that sees every model request can observe this.
+\end{enumerate}
+
+\noindent \textbf{Problem Statement:} Context and I/O optimizations for coding agents are built and evaluated in isolation, tied to particular harnesses and local metrics, so they cannot be reused, compared, or combined consistently, and their hidden recovery and prompt-cache costs go unmeasured.\\[3pt]
+\noindent \textbf{Research Question:} Can we build a reusable, cross-harness system that measures and automatically selects cost-effective context and I/O optimizations for coding agents?
+
+\section{Proposed Approach and System Design}
+\textbf{Two-layer architecture (Figure~\ref{fig:arch}).} Hooks see individual tool calls but cannot rewrite conversation history, so Prism has two layers. \emph{Layer A} is a gateway proxy, reached through the harness's API base-URL override, that rewrites requests, places cache breakpoints, and records usage and cache telemetry. \emph{Layer B} is a set of thin tool-layer adapters: Claude Code PreToolUse/PostToolUse hooks (\texttt{updatedInput}, \texttt{updatedToolOutput}) plus an MCP server, and Pi extension events. Optimization modules are written once against a harness-independent API (\texttt{on\_request}, \texttt{on\_tool\_call}, \texttt{on\_tool\_result}) and declare the capabilities they require; each adapter only translates its harness's events into that API. Existing tools are wrapped as backends and baselines, not re-implemented.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[font=\footnotesize, >=Stealth,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, fill=#1},
+  box/.default=white]
+\node[box=gray!12, text width=2.1cm, minimum height=2.5cm] (h) at (0,0)
+  {\textbf{Agent harness}\\[2pt]Claude Code\\Pi\\[2pt]{\scriptsize any harness with a base-URL override}};
+\node[box=blue!8, text width=4.1cm] (gw) at (4.9,0.85)
+  {\textbf{Layer A: Gateway proxy}\\M1a tool router $\cdot$ M2 masking\\cache breakpoints $\cdot$ telemetry};
+\node[box=orange!12, text width=4.1cm] (ad) at (4.9,-0.85)
+  {\textbf{Layer B: Tool adapters}\\CC hooks + MCP $\cdot$ Pi events\\M1b $\cdot$ M3 $\cdot$ M4 $\cdot$ M5};
+\node[box=green!12, text width=1.5cm] (pl) at (8.3,0)
+  {\textbf{Planner}\\min Cost($a$)};
+\node[box=gray!12, text width=2.5cm] (llm) at (11.1,0.85)
+  {\textbf{LLM API}\\main + worker models};
+\node[box=gray!12, text width=2.5cm] (st) at (11.1,-0.85)
+  {\textbf{Shared state}\\artifacts, result cache,\\ledger, event log};
+\node[box=gray!12, text width=2.3cm] (pb) at (14.3,-0.85)
+  {\textbf{PrismBench}\\success, \$, latency,\\recovery debt};
+\draw[->] (h.east |- gw.west) -- node[above, font=\scriptsize, align=center]{model\\requests} (gw.west);
+\draw[->] (h.east |- ad.west) -- node[below, font=\scriptsize, align=center]{tool\\events} (ad.west);
+\draw[->] (gw.east) -- node[above, pos=0.5, font=\scriptsize]{optimized request} (llm.west);
+\draw[->] (ad.east) -- node[below, pos=0.5, font=\scriptsize]{originals, results} (st.west);
+\draw[<->, dashed] (pl) -- (gw);
+\draw[<->, dashed] (pl) -- (ad);
+\draw[->] (st.east) -- (pb.west);
+\draw[->] (gw.north) -- ++(0,0.3) -| node[above, pos=0.25]{usage + cache telemetry (every call)} (pb.north);
+\end{tikzpicture}
+\caption{Prism architecture. Modules and the Planner are harness-independent; adapters are the only harness-specific code.}
+\label{fig:arch}
+\end{figure}
+
+\noindent\textbf{Running example: one module, several harnesses.} The agent runs \texttt{pytest} and gets 12,400 tokens of output.
+\begin{itemize}
+  \item \emph{Claude Code:} the PostToolUse hook fires; the adapter converts the hook's JSON into a Prism \texttt{ToolResult}; M4's \texttt{on\_tool\_result} compresses it; the adapter returns the result as \texttt{updatedToolOutput}.
+  \item \emph{Pi:} the \texttt{tool\_result} extension event fires; the Pi adapter builds the same \texttt{ToolResult}; the \emph{identical} M4 code runs; the adapter returns the modified result.
+  \item \emph{A harness with only a base-URL override:} it exposes no tool events, so Prism reports M4 as unavailable instead of silently skipping it, while the gateway still runs M2 and records full cost telemetry.
+\end{itemize}
+In both Claude Code and Pi, the agent sees the same 1,100-token summary ending in \texttt{prism\_expand(ref\_42)}, the gateway logs the same metrics, and M4 is enabled by the same configuration line. Only the adapter translation methods differ.
+
+\vspace{2pt}
+\noindent\textbf{When a harness already implements a module.} Each adapter declares the harness's native features (e.g., Claude Code's auto-compaction and tool search). The native feature becomes that harness's \emph{baseline}: the gateway sees every request regardless of what optimized it, so native and Prism variants get the same accounting. Per module, the user chooses \emph{defer} (keep the native feature, disable Prism's) or \emph{override} (turn the native feature off where allowed, run Prism's). If it cannot be turned off, Prism's trigger fires first (e.g., M2's threshold below native auto-compaction), and the combination is reported as such.
+
+\vspace{3pt}
+\noindent\textbf{Modules.} Five modules, each with a baseline (existing or native implementation) and a Prism variant, can be turned on or off:
+\begin{itemize}
+  \item \textbf{M1 Progressive disclosure:} disclose tools through a router~[7] instead of a changing tool list, and disclose large tool results in tiers instead of dumping them whole.
+  \item \textbf{M2 Cache- and relevance-aware context masking:} when context reaches a size threshold, replace old tool outputs that are unlikely to matter (superseded, outside the current working set, or low BM25 similarity to the task) with small placeholders, keeping originals for retrieval. Retrieved content is appended, never written back into history, so the cached prefix is preserved.
+  \item \textbf{M3 Delegation:} route by task and content type rather than by file size, avoiding per-call overhead in agent loops~[9].
+  \item \textbf{M4 Output compression/offloading:} compress large outputs with Headroom and store the original behind a reference; \texttt{prism\_expand(ref)} appends it when needed. Head/tail truncation is the baseline.
+  \item \textbf{M5 Tool-result caching:} if a tool call repeats and the workspace is unchanged, return a pointer or small diff instead of re-running it.
+\end{itemize}
+
+\noindent\textbf{Cache-aware Planner (core feature).} An \emph{event} is a point where Prism can make a decision: an LLM query, before or after a tool runs, or large context detected. At each event, the Planner estimates the cost of each available action, including doing nothing, and selects the cheapest:
+\[
+\text{Cost}(a) = \mathbb{E}[\text{token/cache cost}(a)] + \text{action cost}(a) + \mathbb{E}[\text{recovery debt}(a)].
+\]
+Token/cache cost prices uncached input, cache writes, cache reads, and output using measured cache hit rates. The Planner is compared against the unoptimized baseline and a naive stack that enables all modules.
+
+\vspace{2pt}
+\noindent\textbf{Experiment design (PrismBench).} Live end-to-end runs, because changing an agent's context changes its later actions, so replayed traces cannot measure whole-task effects. Five checkable, tool-output-heavy tasks: SWE-bench Verified bug fixing, log triage, large-repository QA, large JSON/CSV analysis, and a many-MCP-tool task.
+\begin{itemize}
+  \item \textbf{Conditions:} baseline, each module alone (M1a and M1b as one), naive stack, and Planner: 5 tasks $\times$ 8 conditions $\times$ 2 harnesses $\times$ 2 repetitions = 160 runs, plus reference runs of Headroom, RTK, and context-mode.
+  \item \textbf{Metrics:} task success; total cost across all API calls (uncached input, cache writes, cache reads, output); latency; cache hit rate; recovery debt; and the gap between tool-reported and measured end-to-end savings.
+\end{itemize}
+
+\section{Timeline}
+\begin{itemize}
+  \item \textbf{Sep 30--Oct 2:} gateway spike on Claude Code + Pi (cache-usage fields, hook versions); state store, telemetry, baseline runner.
+  \item \textbf{Oct 5--16:} M1, simplified M2, M4, and M5; Claude Code adapter.
+  \item \textbf{Oct 19--30:} Pi adapter and M3; pilot ($\sim$24 runs) to measure recovery, cache reuse, and Planner inputs; checkpoint talk.
+  \item \textbf{Nov 2--20:} Planner v1; full PrismBench matrix; Headroom/RTK/context-mode reference runs; third-harness proxy demo.
+  \item \textbf{Nov 23--Dec 9:} analysis; live baseline-vs.-Planner comparison; final report and presentation.
+\end{itemize}
+
+\section{Preliminary Results / Work Completed}
+No quantitative results yet. I have surveyed existing tools and literature, designed the two-layer architecture and module API, chose Claude Code and Pi as test harnesses (same model and configuration), and confirmed that Claude Code hooks can replace built-in tool output, removing the need for SDK-level integration.
+
+\vspace{-2pt}
+\section*{References}
+{\footnotesize
+[1] Headroom, github.com/headroomlabs-ai/headroom.
+[2] RTK, github.com/rtk-ai/rtk.
+[3] context-mode, github.com/mksglu/context-mode.
+[4] Mazmanov, ``Portal by Spotify cut my Claude Code token usage by 90\%,'' Spotify Eng., 2026.
+[5] Lumer et al., ``Don't Break the Cache,'' arXiv:2601.06007.
+[6] Song, ``Cache-Aware Prompt Compression,'' arXiv:2607.15516.
+[7] Zha et al., ``CacheRouter,'' arXiv:2608.22708.
+[8] He et al., ``Is Progressive Disclosure All You Need for Long-Context Agents?,'' arXiv:2607.17598.
+[9] ``Brick: Spatial Capability Routing for the Mixture-of-Models Paradigm,'' arXiv:2606.13241.
+\par}
+
+\end{document}
