@@ -21,6 +21,21 @@ class Capability(str, enum.Enum):
     TELEMETRY = "telemetry"  # observe usage/cache fields of every model call
 
 
+_KINDS = {
+    "bash": "shell", "shell": "shell",
+    "read": "read", "view": "read",
+    "grep": "search", "glob": "search", "find": "search", "ls": "search",
+    "edit": "write", "write": "write", "multiedit": "write", "notebookedit": "write",
+}
+
+
+def classify_tool(name: str) -> str:
+    """Normalize harness tool names (Claude Code "Bash", Pi "bash", MCP "mcp__srv__tool")."""
+    if name.startswith("mcp__"):
+        return "mcp"
+    return _KINDS.get(name.lower(), "other")
+
+
 @dataclass
 class ToolCall:
     """A tool invocation the agent is about to make."""

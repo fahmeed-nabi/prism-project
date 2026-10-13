@@ -70,6 +70,7 @@ class Runtime:
         "request" (gateway: on_request) or "tool" (adapters: on_tool_call/on_tool_result)."""
         load_builtin_modules()
         rt = cls(session=session, capabilities=frozenset(capabilities))
+        session.capabilities = rt.capabilities
         for name, params in session.config.enabled_modules().items():
             if name not in REGISTRY:
                 raise KeyError(f"unknown module {name!r}; known: {sorted(REGISTRY)}")
