@@ -22,7 +22,10 @@ packages = ["prism"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: calls optional heavy backends (headroom)"]
+markers = [
+    "slow: calls optional heavy backends (headroom)",
+    "e2e: drives a real harness binary against the offline mock",
+]
 
 [tool.ruff]
 line-length = 100
