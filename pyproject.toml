@@ -22,6 +22,7 @@ packages = ["prism"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: calls optional heavy backends (headroom)"]
 
 [tool.ruff]
 line-length = 100
