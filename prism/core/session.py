@@ -21,6 +21,7 @@ class Session:
     harness: str = ""
     transcript_path: str | None = None
     _task_query: str | None = None
+    capabilities: frozenset = frozenset()  # set by Runtime.build; lets modules gate optional paths
 
     @classmethod
     def from_env(cls, harness: str = "", workspace: str | None = None,

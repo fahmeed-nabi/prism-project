@@ -40,6 +40,8 @@ def tree_digest(root: str | Path) -> str:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for name in sorted(filenames):
+            if ".sqlite" in name or name.endswith((".db", ".db-wal", ".db-shm")):
+                continue  # Prism's own state store changes on every event
             full = Path(dirpath, name)
             try:
                 st = full.stat()
