@@ -32,6 +32,27 @@ def test_native_shapes_roundtrip():
     assert READ_RESP["file"]["content"] == "x"  # original untouched
     b = from_text("Bash", BASH_RESP, "new")
     assert (b["stdout"], b["stderr"], b["isImage"]) == ("new", "", False)
+
+
+def test_bash_persisted_output_read_in_full_and_dropped_on_rewrite(tmp_path):
+    full = tmp_path / "tool-results" / "b1.txt"
+    full.parent.mkdir()
+    full.write_text("x" * 50_000)
+    resp = {**BASH_RESP, "stdout": "x" * 30_000, "stderr": "", "persistedOutputPath": str(full),
+            "persistedOutputSize": 50_000}
+    assert len(to_text("Bash", resp)) == 50_000
+    out = from_text("Bash", resp, "short")
+    assert out["stdout"] == "short" and "persistedOutputPath" not in out
+
+
+def test_native_expand_detected(make_session):
+    s = make_session()
+    handle(payload("PreToolUse", "Read",
+                   {"file_path": r"C:\Users\u\.claude\projects\p\s\tool-results\b1.txt"}), s)
+    assert s.store.events(s.run_id, "native_expand")[0]["module"] == "native_persist"
+
+
+def test_shapes_mcp():
     assert from_text("mcp__s__t", [{"type": "text", "text": "m"}], "z") == [{"type": "text", "text": "z"}]
 
 
