@@ -204,9 +204,9 @@ class MockLLM:
                     self.wfile.write(b"%x\r\n%s\r\n" % (len(payload), payload))
                 self.wfile.write(b"0\r\n\r\n")
 
-        server = ThreadingHTTPServer((host, port), Handler)
-        server.daemon_threads = True
-        return server
+        from prism.gateway.proxy import QuietServer
+
+        return QuietServer((host, port), Handler)
 
 
 def start_in_thread(server: ThreadingHTTPServer) -> threading.Thread:

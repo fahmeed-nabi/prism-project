@@ -1,0 +1,64 @@
+"""Build the Claude Code invocation for a Prism run: hook settings, MCP config, environment.
+
+Integration cost (for the report): Claude Code needs no code changes — a settings object with two
+hook entries, one MCP server entry, and ANTHROPIC_BASE_URL pointing at the gateway.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def hook_command(python: str = sys.executable) -> str:
+    return f'"{python}" -m prism.adapters.claude_code.hook'
+
+
+def settings(python: str = sys.executable, hooks: bool = True) -> dict:
+    if not hooks:
+        return {}
+    entry = [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(python),
+                                          "timeout": 60}]}]
+    return {"hooks": {"PreToolUse": entry, "PostToolUse": entry}}
+
+
+def mcp_config(env: dict[str, str], python: str = sys.executable) -> dict:
+    keys = ("PRISM_RUN_ID", "PRISM_DB", "PRISM_CONFIG", "PRISM_TASK")
+    return {"mcpServers": {"prism": {"command": python,
+                                     "args": ["-m", "prism.adapters.mcp_generic.server"],
+                                     "env": {k: env[k] for k in keys if k in env}}}}
+
+
+def environment(base_url: str, run_id: str, db: str, config_path: str | None = None,
+                task: str | None = None, api_key: str | None = None,
+                extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Environment for the harness process. Nested-session variables from a parent Claude Code
+    are dropped so the child behaves like a fresh CLI session."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_AGENT", "CLAUDE_PID",
+                                "CLAUDE_EFFORT", "ANTHROPIC_BASE_URL"))}
+    env.update(ANTHROPIC_BASE_URL=f"{base_url.rstrip('/')}/run/{run_id}", PRISM_RUN_ID=run_id,
+               PRISM_DB=str(Path(db).resolve()), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+               DISABLE_AUTOUPDATER="1")
+    if config_path:
+        env["PRISM_CONFIG"] = str(Path(config_path).resolve())
+    if task:
+        env["PRISM_TASK"] = task
+    if api_key:
+        env["ANTHROPIC_API_KEY"] = api_key
+    env.update(extra or {})
+    return env
+
+
+def command(prompt: str, model: str, env: dict[str, str], hooks: bool = True,
+            mcp: bool = True, max_turns: int | None = None, claude_bin: str = "claude") -> list[str]:
+    cmd = [claude_bin, "-p", prompt, "--output-format", "json", "--model", model,
+           "--permission-mode", "bypassPermissions", "--setting-sources", "project,local",
+           "--strict-mcp-config", "--settings", json.dumps(settings(hooks=hooks))]
+    if mcp:
+        cmd += ["--mcp-config", json.dumps(mcp_config(env))]
+    if max_turns:
+        cmd += ["--max-turns", str(max_turns)]
+    return cmd
