@@ -1,0 +1,161 @@
+"""PrismBench live runner (plan §7.4).
+
+For each (task, condition, harness, repetition):
+  1. materialize the task's deterministic initial state in a fresh work dir,
+  2. register the run (full config, task-state digest, tool/harness/model versions),
+  3. launch the harness pointed at the gateway with Prism's adapter attached,
+  4. check the outcome and compute metrics from the shared store,
+  5. append one JSON record to ``results.jsonl``.
+
+``mock=True`` swaps the upstream for the offline scripted mock: a zero-cost validation of the
+whole pipeline (harness, hooks, MCP, gateway, metrics), not an experiment.
+"""
+
+from __future__ import annotations
+
+import json
+import platform
+import subprocess
+import time
+import uuid
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from prism.adapters.claude_code import launch as cc_launch
+from prism.bench.conditions import config_for
+from prism.bench.metrics import run_metrics
+from prism.bench.mock_llm import MockLLM, script_policy, start_in_thread
+from prism.bench.tasks import TASKS, Task
+from prism.bench.tasks.base import state_digest
+from prism.core.store import Store
+from prism.gateway.proxy import Gateway
+
+HARNESSES = ("claude_code",)  # "pi" lands with the Pi adapter (Oct 19-30)
+
+
+@dataclass
+class RunSpec:
+    task: str
+    condition: str
+    harness: str = "claude_code"
+    rep: int = 0
+    model: str = "claude-sonnet-5-5"
+
+    @property
+    def run_id(self) -> str:
+        return f"{self.task}.{self.condition}.{self.harness}.r{self.rep}.{uuid.uuid4().hex[:6]}"
+
+
+def _version(cmd: list[str]) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=30,
+                              check=False).stdout.strip()
+    except OSError:
+        return "unavailable"
+
+
+def versions() -> dict[str, str]:
+    return {"claude_code": _version(["claude", "--version"]),
+            "prism_commit": _version(["git", "rev-parse", "--short", "HEAD"]),
+            "python": platform.python_version(), "platform": platform.platform()}
+
+
+class Bench:
+    def __init__(self, out_dir: str | Path, mock: bool = False, api_key: str | None = None,
+                 upstream: str = "https://api.anthropic.com", timeout_s: int = 1800,
+                 max_turns: int | None = 60):
+        self.out = Path(out_dir)
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.store = Store(self.out / "prism.sqlite")
+        self.mock, self.api_key, self.upstream = mock, api_key, upstream
+        self.timeout_s, self.max_turns = timeout_s, max_turns
+        self.versions = versions()
+
+    def _start_gateway(self, upstream: str) -> tuple[Any, int]:
+        gw = Gateway(self.store, upstream=upstream)
+        server = gw.serve(port=0)
+        start_in_thread(server)
+        return server, server.server_port
+
+    def run(self, spec: RunSpec) -> dict[str, Any]:
+        task: Task = TASKS[spec.task]()
+        run_id = spec.run_id
+        run_dir = self.out / "runs" / run_id
+        work = run_dir / "work"
+        work.mkdir(parents=True)
+        task.setup(work)
+        digest = state_digest(work)
+        config = config_for(spec.condition)
+        cfg_path = run_dir / "prism.json"
+        cfg_path.write_text(json.dumps(config, indent=1), encoding="utf-8")
+        meta = {**asdict(spec), "task_state": digest, "mock": self.mock, **self.versions}
+        self.store.register_run(run_id, config=config, meta=meta)
+
+        mock_server = None
+        if self.mock:
+            mock = MockLLM(script_policy(task.dry_run_steps(work)))
+            mock_server = mock.serve()
+            start_in_thread(mock_server)
+            upstream = f"http://127.0.0.1:{mock_server.server_port}"
+        else:
+            upstream = self.upstream
+        gw_server, port = self._start_gateway(upstream)
+
+        if spec.harness != "claude_code":
+            raise NotImplementedError(f"harness {spec.harness!r} not wired yet")
+        env = cc_launch.environment(f"http://127.0.0.1:{port}", run_id, self.store.path,
+                                    str(cfg_path), task=task.prompt,
+                                    api_key="sk-mock" if self.mock else self.api_key)
+        cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns)
+        t0 = time.monotonic()
+        timed_out = False
+        try:
+            p = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=self.timeout_s, check=False)
+            stdout, stderr, code = p.stdout, p.stderr, p.returncode
+        except subprocess.TimeoutExpired as e:
+            stdout, stderr, code, timed_out = (e.stdout or ""), (e.stderr or ""), -1, True
+            stdout = stdout.decode() if isinstance(stdout, bytes) else stdout
+            stderr = stderr.decode() if isinstance(stderr, bytes) else stderr
+        wall = time.monotonic() - t0
+        gw_server.shutdown()
+        if mock_server is not None:
+            mock_server.shutdown()
+        (run_dir / "harness_stdout.json").write_text(stdout, encoding="utf-8")
+        (run_dir / "harness_stderr.txt").write_text(stderr, encoding="utf-8")
+
+        try:
+            harness_out = json.loads(stdout.strip().splitlines()[-1]) if stdout.strip() else {}
+        except json.JSONDecodeError:
+            harness_out = {}
+        final_text = str(harness_out.get("result", ""))
+        check = task.check(work, final_text)
+        record = {
+            "run_id": run_id, **asdict(spec), "mock": self.mock, "task_state": digest,
+            "success": check.success, "check_detail": check.detail,
+            "wall_s": round(wall, 2), "exit_code": code, "timed_out": timed_out,
+            "harness_reported_cost_usd": harness_out.get("total_cost_usd"),
+            "harness_turns": harness_out.get("num_turns"),
+            "harness_is_error": harness_out.get("is_error"),
+            "metrics": run_metrics(self.store, run_id), "config": config, "versions": self.versions,
+        }
+        with open(self.out / "results.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+        return record
+
+    def matrix(self, tasks: list[str], conditions: list[str], reps: int, model: str,
+               harnesses: tuple[str, ...] = HARNESSES) -> list[dict[str, Any]]:
+        """Interleave conditions within each (task, rep) so time-varying API behavior (cache
+        state, load) does not systematically favor one condition."""
+        records = []
+        for rep in range(reps):
+            for task in tasks:
+                for harness in harnesses:
+                    for cond in conditions:
+                        rec = self.run(RunSpec(task, cond, harness, rep, model))
+                        records.append(rec)
+                        m = rec["metrics"]
+                        print(f"{rec['run_id']}: success={rec['success']} cost=${m['cost_usd']:.4f} "
+                              f"calls={m['api_calls']} wall={rec['wall_s']}s", flush=True)
+        return records
