@@ -39,6 +39,13 @@ def source_key(call: ToolCall) -> str:
     return f"{call.tool}:" + ",".join(f"{k}={a[k]}" for k in sorted(a))
 
 
+_LAYER_HOOKS = {"request": ("on_request",), "tool": ("on_tool_call", "on_tool_result")}
+
+
+def _implements(mod_cls: type[PrismModule], layer: str) -> bool:
+    return any(getattr(mod_cls, h) is not getattr(PrismModule, h) for h in _LAYER_HOOKS[layer])
+
+
 def is_prism_tool(call: ToolCall) -> bool:
     return call.tool.startswith("prism_") or "__prism__" in call.tool
 
@@ -57,13 +64,18 @@ class Runtime:
     unavailable: list[Unavailable] = field(default_factory=list)
 
     @classmethod
-    def build(cls, session: Session, capabilities: frozenset[Capability] | set[Capability]) -> Runtime:
+    def build(cls, session: Session, capabilities: frozenset[Capability] | set[Capability],
+              layer: str | None = None) -> Runtime:
+        """``layer`` restricts loading to modules that implement that layer's hooks:
+        "request" (gateway: on_request) or "tool" (adapters: on_tool_call/on_tool_result)."""
         load_builtin_modules()
         rt = cls(session=session, capabilities=frozenset(capabilities))
         for name, params in session.config.enabled_modules().items():
             if name not in REGISTRY:
                 raise KeyError(f"unknown module {name!r}; known: {sorted(REGISTRY)}")
             mod_cls = REGISTRY[name]
+            if layer is not None and not _implements(mod_cls, layer):
+                continue
             missing = sorted(c.value for c in mod_cls.requires - rt.capabilities)
             if missing:
                 rt.unavailable.append(Unavailable(name, missing))

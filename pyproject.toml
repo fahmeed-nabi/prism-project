@@ -12,6 +12,10 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+headroom = ["headroom-ai>=0.40"]
+
+[project.scripts]
+prism = "prism.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["prism"]
@@ -22,3 +26,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
+# Module `defaults` are class-level dicts that are replaced, never mutated.
+ignore = ["RUF012"]
