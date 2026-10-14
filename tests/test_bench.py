@@ -112,6 +112,19 @@ def test_metrics_and_report(store):
     assert bootstrap_ci([1.0]) is None
 
 
+
+def test_savings_vs_native_preview(store):
+    """A rewrite of a natively persisted output is credited only against Claude Code's preview."""
+    from prism.bench.metrics import NATIVE_PREVIEW_TOKENS
+
+    store.log_event("r", "tool_result", "", call_id="a", tokens=10000, native_persisted=True)
+    store.log_event("r", "transform", "m1b_pd_out", call_id="a", tokens_before=10000, tokens_after=900)
+    store.log_event("r", "tool_result", "", call_id="b", tokens=4000)
+    store.log_event("r", "transform", "m4_offload", call_id="b", tokens_before=4000, tokens_after=1000)
+    m = run_metrics(store, "r")
+    assert m["local_tokens_saved"] == 9100 + 3000
+    assert m["transform_saved_vs_native"] == (NATIVE_PREVIEW_TOKENS - 900) + 3000
+
 @pytest.mark.e2e
 @pytest.mark.skipif(shutil.which("claude") is None, reason="claude CLI not installed")
 def test_mock_bench_matrix_end_to_end(tmp_path):
