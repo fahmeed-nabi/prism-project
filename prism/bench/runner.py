@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from prism.adapters.claude_code import launch as cc_launch
+from prism.adapters.pi import launch as pi_launch
 from prism.bench.conditions import config_for
 from prism.bench.metrics import run_metrics
 from prism.bench.mock_llm import MockLLM, script_policy, start_in_thread
@@ -31,7 +32,7 @@ from prism.bench.tasks.base import state_digest
 from prism.core.store import Store
 from prism.gateway.proxy import Gateway
 
-HARNESSES = ("claude_code",)  # "pi" lands with the Pi adapter (Oct 19-30)
+HARNESSES = ("claude_code", "pi")
 
 
 @dataclass
@@ -94,7 +95,10 @@ class Bench:
 
         mock_server = None
         if self.mock:
-            mock = MockLLM(script_policy(task.dry_run_steps(work)))
+            steps = task.dry_run_steps(work)
+            if spec.harness == "pi":
+                steps = [pi_launch.translate_step(st) for st in steps]
+            mock = MockLLM(script_policy(steps))
             mock_server = mock.serve()
             start_in_thread(mock_server)
             upstream = f"http://127.0.0.1:{mock_server.server_port}"
@@ -102,12 +106,18 @@ class Bench:
             upstream = self.upstream
         gw_server, port = self._start_gateway(upstream)
 
-        if spec.harness != "claude_code":
-            raise NotImplementedError(f"harness {spec.harness!r} not wired yet")
-        env = cc_launch.environment(f"http://127.0.0.1:{port}", run_id, self.store.path,
-                                    str(cfg_path), task=task.prompt,
-                                    api_key="sk-mock" if self.mock else self.api_key)
-        cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns)
+        key = "sk-mock" if self.mock else self.api_key
+        base = f"http://127.0.0.1:{port}"
+        if spec.harness == "claude_code":
+            env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
+                                        task=task.prompt, api_key=key)
+            cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns)
+        elif spec.harness == "pi":
+            env = pi_launch.environment(base, run_id, self.store.path, str(cfg_path),
+                                        task=task.prompt, api_key=key)
+            cmd = pi_launch.command(task.prompt, spec.model)
+        else:
+            raise ValueError(f"unknown harness {spec.harness!r}; known: {HARNESSES}")
         t0 = time.monotonic()
         timed_out = False
         try:
@@ -125,10 +135,13 @@ class Bench:
         (run_dir / "harness_stdout.json").write_text(stdout, encoding="utf-8")
         (run_dir / "harness_stderr.txt").write_text(stderr, encoding="utf-8")
 
-        try:
-            harness_out = json.loads(stdout.strip().splitlines()[-1]) if stdout.strip() else {}
-        except json.JSONDecodeError:
-            harness_out = {}
+        if spec.harness == "pi":  # print mode: the final assistant text, no cost report
+            harness_out = {"result": stdout.strip()}
+        else:
+            try:
+                harness_out = json.loads(stdout.strip().splitlines()[-1]) if stdout.strip() else {}
+            except json.JSONDecodeError:
+                harness_out = {}
         final_text = str(harness_out.get("result", ""))
         check = task.check(work, final_text)
         record = {
@@ -145,7 +158,7 @@ class Bench:
         return record
 
     def matrix(self, tasks: list[str], conditions: list[str], reps: int, model: str,
-               harnesses: tuple[str, ...] = HARNESSES) -> list[dict[str, Any]]:
+               harnesses: tuple[str, ...] = ("claude_code",)) -> list[dict[str, Any]]:
         """Interleave conditions within each (task, rep) so time-varying API behavior (cache
         state, load) does not systematically favor one condition."""
         records = []
