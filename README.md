@@ -32,11 +32,34 @@ tests/
 ```bash
 python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev,headroom]"
 pytest
+```
+
+## Quickstart
+
+```bash
+prism capabilities                          # which modules each harness integration supports
+prism gateway --config my.toml              # Layer A proxy on :8787 -> api.anthropic.com
+prism bench run --mock --tasks log_triage   # offline dry run of the whole pipeline (no spend)
+prism bench run --tasks log_triage --conditions C0_baseline,C4_offload --reps 2   # live
+prism bench report runs/<dir>
+```
+
+A config enables modules identically for every adapter:
+
+```toml
+[modules.m4_offload]
+variant = "headroom"      # baseline: "truncate"
+threshold_tokens = 2000
+
+[modules.m2_masking]
+variant = "relevance"     # baseline: "recency"
+context_window = 100000
 ```
 
 ## Docs
 
 - [Project plan](docs/prism-project-plan.md)
 - [Proposal (LaTeX)](docs/proposal-revised.tex)
+- [Reports, checkpoints, results](reports/README.md)
