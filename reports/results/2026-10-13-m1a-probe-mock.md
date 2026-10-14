@@ -1,5 +1,7 @@
 # M1a tool-disclosure probe, 2026-10-13 (offline mock)
 
+> **Superseded by live data.** The live pilot ([F12](2026-10-14-pilot-live.md#f12-live-claude-codes-native-tool-search-beats-prisms-router-this-revises-f6)) found that native tool search does *not* break the real prompt cache. The mock's emulation of it was wrong. Live: native tool search −45%, router −17% vs. eager.
+
 > **Pipeline validation with emulated caching, not an experiment.** The upstream is Prism's mock, which emulates Anthropic's prefix cache (writes at `cache_control` breakpoints, reads of the longest previously written prefix). Trajectories are scripted, and token counts are estimates (~4 chars/token). Live runs decide the real effect.
 
 **Setup:** task `many_tool` (100-tool MCP server, ~14K tokens of schemas; the answer needs 2 tools), Claude Code 2.1.274, priced at Claude Sonnet 5.5 rates.
