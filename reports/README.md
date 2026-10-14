@@ -42,7 +42,7 @@ This directory tracks Prism's progress against the CS 6501 project milestones. I
 
 ```bash
 pip install -e ".[dev,headroom]"
-pytest                                   # 94 tests; e2e tests need the `claude` CLI and Pi (.tools/pi)
+pytest                                   # 94 tests; e2e tests need the `claude` CLI and Pi (`npm install --prefix "$LOCALAPPDATA/prism/pi" @mariozechner/pi-coding-agent`)
 prism capabilities                       # module x harness capability matrix
 prism bench run --mock --tasks log_triage --conditions C0_baseline,A_m4_dedupe   # offline, no spend
 prism bench run --tasks log_triage --conditions C0_baseline,C4_offload --reps 2   # live: API key if set, else the Claude Code login

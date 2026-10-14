@@ -12,7 +12,7 @@ from prism.bench.mock_llm import MockLLM, start_in_thread
 from prism.gateway.proxy import Gateway
 
 PI = pi_launch.pi_binary()
-needs_pi = pytest.mark.skipif(PI is None, reason="Pi not installed (.tools/pi or PRISM_PI_BIN)")
+needs_pi = pytest.mark.skipif(PI is None, reason="Pi not installed (LOCALAPPDATA/prism/pi or PRISM_PI_BIN)")
 
 
 def big_text(n=2000):
