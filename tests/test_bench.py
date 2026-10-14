@@ -111,3 +111,38 @@ def test_mock_bench_matrix_end_to_end(tmp_path):
     assert all(r["harness_reported_cost_usd"] is not None for r in recs)
     lines = (tmp_path / "out" / "results.jsonl").read_text().splitlines()
     assert len(lines) == 4 and json.loads(lines[0])["versions"]["claude_code"]
+
+
+def test_matrix_stops_on_usage_limit_and_resumes(tmp_path, monkeypatch):
+    from prism.bench.runner import Bench
+
+    bench = Bench(tmp_path / "out", mock=True)
+    ran = []
+
+    def fake_run(spec):
+        ran.append(spec.condition)
+        aborted = "rate_limited" if spec.condition == "C4_offload" and len(ran) < 4 else None
+        rec = {"run_id": spec.condition, "task": spec.task, "condition": spec.condition,
+               "harness": spec.harness, "rep": spec.rep, "model": spec.model, "aborted": aborted,
+               "success": not aborted, "wall_s": 1, "metrics": {"cost_usd": 0.0, "api_calls": 1}}
+        with open(bench.out / "results.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec) + "\n")
+        return rec
+
+    monkeypatch.setattr(bench, "run", fake_run)
+    conds = ["C0_baseline", "C1_pdout", "C4_offload", "C5_cache"]
+    first = bench.matrix(["log_triage"], conds, 1, "m")
+    assert [r["condition"] for r in first] == ["C0_baseline", "C1_pdout", "C4_offload"]
+    second = bench.matrix(["log_triage"], conds, 1, "m", resume=True)
+    assert [r["condition"] for r in second] == ["C4_offload", "C5_cache"]
+    from prism.bench.report import load
+
+    assert sorted(r["condition"] for r in load(bench.out)) == sorted(conds)  # aborted row dropped
+
+
+def test_live_pi_without_api_key_is_refused(monkeypatch, capsys):
+    from prism.cli import main
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert main(["bench", "run", "--harnesses", "claude_code,pi", "--tasks", "log_triage"]) == 2
+    assert "subscription" in capsys.readouterr().out

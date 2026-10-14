@@ -9,6 +9,11 @@ For each (task, condition, harness, repetition):
 
 ``mock=True`` swaps the upstream for the offline scripted mock: a zero-cost validation of the
 whole pipeline (harness, hooks, MCP, gateway, metrics), not an experiment.
+
+Live runs authenticate with ``ANTHROPIC_API_KEY`` when given, otherwise with the harness's own
+login (Claude Code's claude.ai subscription). Costs are always priced at API list rates by the
+gateway, so subscription runs report API-equivalent dollars. A run that ends on a usage limit
+(HTTP 429) is recorded as aborted, the matrix stops, and ``resume=True`` picks up where it left off.
 """
 
 from __future__ import annotations
@@ -34,6 +39,8 @@ from prism.gateway.proxy import Gateway
 from prism.modules.m1a_tool_router import router_enabled
 
 HARNESSES = ("claude_code", "pi")
+SUBSCRIPTION_PI = ("Pi needs ANTHROPIC_API_KEY for live runs: claude.ai subscription logins may only "
+                   "be used from Claude Code and claude.ai. Use --mock for Pi, or set a key.")
 
 
 @dataclass
@@ -71,6 +78,7 @@ class Bench:
         self.out.mkdir(parents=True, exist_ok=True)
         self.store = Store(self.out / "prism.sqlite")
         self.mock, self.api_key, self.upstream = mock, api_key, upstream
+        self.auth = "mock" if mock else ("api_key" if api_key else "subscription")
         self.timeout_s, self.max_turns = timeout_s, max_turns
         self.versions = versions()
 
@@ -81,6 +89,8 @@ class Bench:
         return server, server.server_port
 
     def run(self, spec: RunSpec) -> dict[str, Any]:
+        if spec.harness == "pi" and self.auth == "subscription":
+            raise ValueError(SUBSCRIPTION_PI)
         task: Task = TASKS[spec.task]()
         run_id = spec.run_id
         run_dir = self.out / "runs" / run_id
@@ -91,7 +101,8 @@ class Bench:
         config = config_for(spec.condition)
         cfg_path = run_dir / "prism.json"
         cfg_path.write_text(json.dumps(config, indent=1), encoding="utf-8")
-        meta = {**asdict(spec), "task_state": digest, "mock": self.mock, **self.versions}
+        meta = {**asdict(spec), "task_state": digest, "mock": self.mock, "auth": self.auth,
+                **self.versions}
         self.store.register_run(run_id, config=config, meta=meta)
 
         mock_server = None
@@ -153,8 +164,12 @@ class Bench:
                 harness_out = {}
         final_text = str(harness_out.get("result", ""))
         check = task.check(work, final_text)
+        statuses = [r["status"] for r in self.store.requests(run_id) if r["role"] == "main"]
+        limited = not check.success and (harness_out.get("api_error_status") == 429
+                                         or (bool(statuses) and statuses[-1] == 429))
         record = {
-            "run_id": run_id, **asdict(spec), "mock": self.mock, "task_state": digest,
+            "run_id": run_id, **asdict(spec), "mock": self.mock, "auth": self.auth,
+            "task_state": digest, "aborted": "rate_limited" if limited else None,
             "success": check.success, "check_detail": check.detail,
             "wall_s": round(wall, 2), "exit_code": code, "timed_out": timed_out,
             "harness_reported_cost_usd": harness_out.get("total_cost_usd"),
@@ -166,18 +181,40 @@ class Bench:
             f.write(json.dumps(record) + "\n")
         return record
 
+    def completed(self) -> set[tuple]:
+        """(task, condition, harness, rep, model) of finished, non-aborted runs in this out dir."""
+        path = self.out / "results.jsonl"
+        if not path.exists():
+            return set()
+        done = set()
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                if not r.get("aborted"):
+                    done.add((r["task"], r["condition"], r["harness"], r["rep"], r["model"]))
+        return done
+
     def matrix(self, tasks: list[str], conditions: list[str], reps: int, model: str,
-               harnesses: tuple[str, ...] = ("claude_code",)) -> list[dict[str, Any]]:
+               harnesses: tuple[str, ...] = ("claude_code",),
+               resume: bool = False) -> list[dict[str, Any]]:
         """Interleave conditions within each (task, rep) so time-varying API behavior (cache
-        state, load) does not systematically favor one condition."""
+        state, load) does not systematically favor one condition. Stops at the first run that
+        hits a usage limit; ``resume`` skips runs already completed in this out dir."""
+        done = self.completed() if resume else set()
         records = []
         for rep in range(reps):
             for task in tasks:
                 for harness in harnesses:
                     for cond in conditions:
+                        if (task, cond, harness, rep, model) in done:
+                            continue
                         rec = self.run(RunSpec(task, cond, harness, rep, model))
                         records.append(rec)
                         m = rec["metrics"]
                         print(f"{rec['run_id']}: success={rec['success']} cost=${m['cost_usd']:.4f} "
                               f"calls={m['api_calls']} wall={rec['wall_s']}s", flush=True)
+                        if rec["aborted"]:
+                            print(f"stopped: {rec['aborted']}. Re-run with --resume --out {self.out} "
+                                  "once the usage window resets.", flush=True)
+                            return records
         return records
