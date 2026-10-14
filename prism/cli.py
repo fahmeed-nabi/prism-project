@@ -61,18 +61,25 @@ def _bench_run(args: argparse.Namespace) -> int:
     import time
 
     from prism.bench.conditions import CONDITIONS
-    from prism.bench.runner import Bench
+    from prism.bench.runner import SUBSCRIPTION_PI, Bench
     from prism.bench.tasks import TASKS
 
     tasks = args.tasks.split(",") if args.tasks else list(TASKS)
     conds = args.conditions.split(",") if args.conditions else list(CONDITIONS)
+    harnesses = tuple(args.harnesses.split(","))
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not args.mock and not api_key:
-        print("live runs need ANTHROPIC_API_KEY (or pass --mock for an offline dry run)")
+        if "pi" in harnesses:
+            print(SUBSCRIPTION_PI)
+            return 2
+        print("no ANTHROPIC_API_KEY: using the Claude Code login (subscription usage); "
+              "costs are reported at API list prices", flush=True)
+    if args.resume and not args.out:
+        print("--resume needs --out <the run directory to continue>")
         return 2
     out = args.out or f"runs/bench-{time.strftime('%Y%m%d-%H%M%S')}{'-mock' if args.mock else ''}"
     bench = Bench(out, mock=args.mock, api_key=api_key, max_turns=args.max_turns)
-    bench.matrix(tasks, conds, args.reps, args.model, tuple(args.harnesses.split(",")))
+    bench.matrix(tasks, conds, args.reps, args.model, harnesses, resume=args.resume)
     print(f"results: {out}/results.jsonl")
     return 0
 
@@ -120,10 +127,12 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--conditions", help="comma-separated (default: all)")
     br.add_argument("--reps", type=int, default=1)
     br.add_argument("--harnesses", default="claude_code", help="comma-separated: claude_code,pi")
-    br.add_argument("--model", default="claude-sonnet-5-5")
+    br.add_argument("--model", default="claude-sonnet-4-6")
     br.add_argument("--max-turns", type=int, default=60)
     br.add_argument("--mock", action="store_true", help="offline scripted upstream (no spend)")
     br.add_argument("--out")
+    br.add_argument("--resume", action="store_true",
+                    help="skip runs already completed in --out (after a usage-limit stop)")
     br.set_defaults(fn=_bench_run)
     rp = b.add_parser("report", help="summarize results.jsonl")
     rp.add_argument("results", help="results.jsonl or its directory")
