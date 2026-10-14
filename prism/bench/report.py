@@ -17,7 +17,11 @@ def load(path: str | Path) -> list[dict[str, Any]]:
     if p.is_dir():
         p = p / "results.jsonl"
     rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return [r for r in rows if not r.get("aborted")]  # aborted runs (usage limit) are re-run
+    from prism.bench.metrics import MAX_GAP_S
+
+    # Aborted runs (usage limit) are re-run; stalled runs (cache expired mid-run) are invalid.
+    return [r for r in rows if not r.get("aborted")
+            and (r["metrics"].get("max_request_gap_s") or 0) <= MAX_GAP_S]
 
 
 def bootstrap_ci(xs: list[float], n: int = 2000, alpha: float = 0.05, seed: int = 0) -> tuple[float, float] | None:
