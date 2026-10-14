@@ -6,9 +6,13 @@ silently skipped (plan §5.2).
 
 from __future__ import annotations
 
+import hashlib
 import importlib
+import importlib.util
 import pkgutil
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from prism.core.module import REGISTRY, PrismModule
 from prism.core.session import Session
@@ -27,6 +31,25 @@ def load_builtin_modules() -> None:
 
     for info in pkgutil.iter_modules(pkg.__path__):
         importlib.import_module(f"{pkg.__name__}.{info.name}")
+
+
+def load_plugins(plugins: list[str]) -> None:
+    """Import third-party modules so their ``@register`` runs: a ``.py`` file path or a dotted
+    import path. Hooks run in fresh processes, so file paths should be absolute."""
+    for ref in plugins:
+        if ref.endswith(".py"):
+            path = Path(ref)
+            name = "prism_plugin_" + hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:10]
+            if name in sys.modules:
+                continue
+            spec = importlib.util.spec_from_file_location(name, path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load plugin {ref}")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
+        else:
+            importlib.import_module(ref)
 
 
 def source_key(call: ToolCall) -> str:
@@ -69,6 +92,7 @@ class Runtime:
         """``layer`` restricts loading to modules that implement that layer's hooks:
         "request" (gateway: on_request) or "tool" (adapters: on_tool_call/on_tool_result)."""
         load_builtin_modules()
+        load_plugins(session.config.plugins)
         rt = cls(session=session, capabilities=frozenset(capabilities))
         session.capabilities = rt.capabilities
         for name, params in session.config.enabled_modules().items():
