@@ -6,6 +6,7 @@ optimizations get identical accounting.
 
 from __future__ import annotations
 
+import itertools
 import statistics
 from typing import Any
 
@@ -14,6 +15,7 @@ from prism.core.store import Store
 # What Claude Code shows the model for an output it persisted natively: a ~2KB preview plus the
 # file path (chars/4). Savings on such outputs are measured against this, not the full file.
 NATIVE_PREVIEW_TOKENS = 575
+MAX_GAP_S = 300  # well under the 5-minute cache TTL's worst case
 
 
 def _pct(xs: list[float], q: float) -> float | None:
@@ -34,6 +36,10 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
     peak = max((r["input_tokens"] + r["cache_write_5m"] + r["cache_write_1h"] + r["cache_read"]
                 for r in ok), default=0)
     workers = [r for r in ok if r["role"] == "worker"]
+    ts = sorted(r["ts"] for r in reqs if r["ts"] is not None)
+    # A long gap (machine asleep, stalled harness) expires the prompt cache and invalidates the
+    # run's cost; the report excludes runs whose gap exceeds MAX_GAP_S.
+    max_gap = max((b - a for a, b in itertools.pairwise(ts)), default=0.0)
     by_model: dict[str, int] = {}
     for r in ok:
         by_model[r["model"]] = by_model.get(r["model"], 0) + 1
@@ -90,6 +96,7 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
         "api_latency_ms_sum": round(sum(lat), 1),
         "api_latency_ms_p50": _pct(lat, 0.5),
         "api_latency_ms_p95": _pct(lat, 0.95),
+        "max_request_gap_s": round(max_gap, 1),
         "tool_calls": len(kinds.get("tool_call", [])),
         "transforms": by_module,
         "local_tokens_saved": claimed,

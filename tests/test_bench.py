@@ -171,6 +171,20 @@ def test_matrix_stops_on_usage_limit_and_resumes(tmp_path, monkeypatch):
     assert sorted(r["condition"] for r in load(bench.out)) == sorted(conds)  # aborted row dropped
 
 
+def test_stalled_runs_are_flagged_and_excluded(store, tmp_path):
+    from prism.bench.report import load
+
+    for ts in (1000.0, 1002.0, 1000.0 + 9 * 3600):
+        store.log_request("r", status=200, model="mock", input_tokens=1, cache_write_5m=0,
+                          cache_write_1h=0, cache_read=0, output_tokens=1, cost_usd=0.0, ts=ts)
+    m = run_metrics(store, "r")
+    assert m["max_request_gap_s"] == 9 * 3600 - 2
+    rec = {"task": "t", "condition": "c", "metrics": m}
+    ok = {**rec, "metrics": {**m, "max_request_gap_s": 3.0}}
+    (tmp_path / "results.jsonl").write_text(f"{json.dumps(rec)}\n{json.dumps(ok)}\n")
+    assert len(load(tmp_path)) == 1
+
+
 def test_live_pi_without_api_key_is_refused(monkeypatch, capsys):
     from prism.cli import main
 
