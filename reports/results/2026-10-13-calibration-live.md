@@ -40,7 +40,7 @@ Masking (M2) pays off when `s/T > (p_write − p_read)/(p_read · H)`, where:
 | API key (Claude Code default) | 5 min | 1.25 | s/T > 11.5 / H |
 | claude.ai subscription | 1 hour | 2.0 | s/T > 19 / H |
 
-On a subscription, masking has to remove a larger share of the context, or more turns must remain, to pay off. The Planner (§6) should read the TTL off the gateway's usage fields rather than assume one.
+On a subscription, masking has to remove a larger share of the context, or more turns must remain, to pay off. (The pilot found one exception: Claude Code's subagents write at the 5-minute TTL even on a subscription; see F16.) The Planner (§6) should read the TTL off the gateway's usage fields rather than assume one.
 
 ## F11: Live agents avoid huge outputs; the harness prefix dominates
 

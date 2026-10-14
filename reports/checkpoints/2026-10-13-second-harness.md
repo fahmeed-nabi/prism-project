@@ -47,6 +47,8 @@ Caveat: M1a is capability-compatible with Pi (`registerTool`), but Pi has no MCP
 
 ### F6: Claude Code ships native tool search, but it is off at this scale and rewrites the prefix
 
+> **Revised by the live pilot (F12):** with the real API, tool search keeps the cached prefix intact and was the cheapest option (−45% vs. eager; router −17%). The ranking below is an artifact of the mock.
+
 With default settings, Claude Code 2.1.274 sent all 128 tool schemas (28 built-ins + 100 MCP tools, ~14K tokens) on every request. With `ENABLE_TOOL_SEARCH=true` it sent 14: `ToolSearch`, a `DeferredToolPlaceholder`, and a few built-ins. Searched schemas are then added to the tool list mid-session, which is the prefix-mutating variant the plan wanted to compare against. Under the mock's cache emulation ([results](../results/2026-10-13-m1a-probe-mock.md)):
 
 | | Total input | Cache hit | Cost |
