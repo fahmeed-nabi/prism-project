@@ -12,18 +12,22 @@ import sys
 from pathlib import Path
 
 EXTENSION = Path(__file__).with_name("extension") / "prism.ts"
-LOCAL_BIN = Path(__file__).resolve().parents[3] / ".tools" / "pi" / "node_modules" / ".bin"
+# Pi lives outside the repo (its node_modules is ~20K files): per-user data dir, or the legacy
+# repo-local .tools/pi.
+_DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
+LOCAL_BINS = [_DATA / "prism" / "pi" / "node_modules" / ".bin",
+              Path(__file__).resolve().parents[3] / ".tools" / "pi" / "node_modules" / ".bin"]
 
 
 def pi_binary() -> str | None:
-    """$PRISM_PI_BIN, else the repo-local install in .tools/pi, else `pi` on PATH."""
+    """$PRISM_PI_BIN, else a local install (see LOCAL_BINS), else `pi` on PATH."""
     env = os.environ.get("PRISM_PI_BIN")
     if env:
         return env
-    for name in ("pi.cmd", "pi"):
-        p = LOCAL_BIN / name
-        if p.exists():
-            return str(p)
+    for d in LOCAL_BINS:
+        for name in ("pi.cmd", "pi"):
+            if (d / name).exists():
+                return str(d / name)
     return shutil.which("pi")
 
 
@@ -66,7 +70,8 @@ def translate_step(step: dict) -> dict:
 def command(prompt: str, model: str, extension: bool = True, pi_bin: str | None = None) -> list[str]:
     binary = pi_bin or pi_binary()
     if binary is None:
-        raise FileNotFoundError("Pi not found: set PRISM_PI_BIN or install into .tools/pi")
+        raise FileNotFoundError("Pi not found: set PRISM_PI_BIN or run: npm install --prefix "
+                                '"$LOCALAPPDATA/prism/pi" @mariozechner/pi-coding-agent')
     cmd = [binary, "-p", prompt, "--provider", "anthropic", "--model", model, "--no-session",
            "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files",
            "--offline"]
