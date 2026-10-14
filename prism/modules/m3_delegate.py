@@ -93,6 +93,10 @@ class Delegate(PrismModule):
         "max_input_tokens": 300_000,
         "timeout_s": 90,
         "worker_base_url": "",  # default: the run's gateway (PRISM_GATEWAY_URL / ANTHROPIC_BASE_URL)
+        # api: Anthropic SDK with ANTHROPIC_API_KEY. claude_cli: a one-shot `claude -p` that uses
+        # the harness login (claude.ai subscription). auto: api when a key is set, else claude_cli.
+        "worker_backend": "auto",
+        "claude_bin": "claude",
     }
 
     def on_tool_call(self, call: ToolCall, s: Session) -> None:
@@ -116,15 +120,14 @@ class Delegate(PrismModule):
         cls = content_class(call, text)
         return cls in self.delegate_classes, cls
 
+    def backend(self) -> str:
+        if self.worker_backend == "auto":
+            return "api" if os.environ.get("ANTHROPIC_API_KEY") else "claude_cli"
+        if self.worker_backend not in ("api", "claude_cli"):
+            raise ValueError(f"m3_delegate: unknown worker_backend {self.worker_backend!r}")
+        return self.worker_backend
+
     def _worker(self, s: Session, res: ToolResult, desc: str) -> tuple[str, float]:
-        import anthropic
-
-        from prism.gateway.proxy import ROLE_HEADER
-
-        base = (self.worker_base_url or os.environ.get("PRISM_GATEWAY_URL")
-                or os.environ.get("ANTHROPIC_BASE_URL") or None)
-        client = anthropic.Anthropic(base_url=base, max_retries=1, timeout=self.timeout_s,
-                                     default_headers={ROLE_HEADER: "worker"})
         lines = res.text.splitlines()
         numbered = "\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines))
         if estimate_tokens(numbered) > self.max_input_tokens:
@@ -134,13 +137,58 @@ class Delegate(PrismModule):
                   "lines) is between the markers. Report everything relevant to the task verbatim "
                   "with line numbers, then summarize the rest in a few lines.\n"
                   f"<output>\n{numbered}\n</output>")
+        base = (self.worker_base_url or os.environ.get("PRISM_GATEWAY_URL")
+                or os.environ.get("ANTHROPIC_BASE_URL") or None)
         t0 = time.monotonic()
+        if self.backend() == "claude_cli":
+            text = self._worker_cli(prompt, base)
+        else:
+            text = self._worker_api(prompt, base)
+        return text.strip(), (time.monotonic() - t0) * 1000
+
+    def _worker_api(self, prompt: str, base: str | None) -> str:
+        import anthropic
+
+        from prism.gateway.proxy import ROLE_HEADER
+
+        client = anthropic.Anthropic(base_url=base, max_retries=1, timeout=self.timeout_s,
+                                     default_headers={ROLE_HEADER: "worker"})
         resp = client.messages.create(
             model=self.worker_model, max_tokens=self.max_summary_tokens, system=WORKER_SYSTEM,
             messages=[{"role": "user", "content": prompt}],
             output_config={"effort": self.effort})
-        text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-        return text.strip(), (time.monotonic() - t0) * 1000
+        return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+
+    def _worker_cli(self, prompt: str, base: str | None) -> str:
+        """One tool-less turn of Claude Code with Prism's worker system prompt. The prompt goes
+        over stdin (outputs exceed the Windows command-line limit); the role header goes through
+        ANTHROPIC_CUSTOM_HEADERS so the gateway prices the call as a worker call. ``effort`` and
+        ``max_summary_tokens`` are not settable through the CLI."""
+        import json
+        import subprocess
+        import tempfile
+
+        from prism.gateway.proxy import ROLE_HEADER
+
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_AGENT"))}
+        if base:
+            env["ANTHROPIC_BASE_URL"] = base
+        env["ANTHROPIC_CUSTOM_HEADERS"] = f"{ROLE_HEADER}: worker"
+        cmd = [self.claude_bin, "-p", "--output-format", "json", "--model", self.worker_model,
+               "--system-prompt", WORKER_SYSTEM, "--tools", "", "--max-turns", "1",
+               "--setting-sources", "project,local", "--strict-mcp-config"]
+        with tempfile.TemporaryDirectory() as cwd:  # no project settings, hooks or MCP servers
+            p = subprocess.run(cmd, input=prompt, cwd=cwd, env=env, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=self.timeout_s,
+                               check=False)
+        try:
+            out = json.loads(p.stdout.strip().splitlines()[-1])
+        except (json.JSONDecodeError, IndexError) as e:
+            raise RuntimeError(f"worker exited {p.returncode}: {p.stderr[-300:]}") from e
+        if out.get("is_error"):
+            raise RuntimeError(f"worker error: {str(out.get('result'))[:300]}")
+        return str(out.get("result", ""))
 
     def on_tool_result(self, res: ToolResult, s: Session) -> ToolResult | None:
         ok, why = self.decide(res, s)

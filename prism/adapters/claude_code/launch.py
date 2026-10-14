@@ -20,7 +20,7 @@ def settings(python: str = sys.executable, hooks: bool = True) -> dict:
     if not hooks:
         return {}
     entry = [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(python),
-                                          "timeout": 60}]}]
+                                          "timeout": 120}]}]  # M3 worker calls run inside
     return {"hooks": {"PreToolUse": entry, "PostToolUse": entry, "PostToolUseFailure": entry}}
 
 

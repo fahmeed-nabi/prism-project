@@ -1,4 +1,5 @@
 import json
+import shutil
 
 import pytest
 
@@ -83,3 +84,43 @@ def test_worker_failure_falls_back_to_original(make_session, monkeypatch):
     rt = Runtime.build(s, ALL, layer="tool")
     assert rt.on_tool_result(res("Bash", "shell", {"command": "cat logs/api.log"}, big())) is None
     assert s.store.events(s.run_id, "delegate_error")
+
+
+def test_worker_backend_follows_api_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    assert Delegate().backend() == "api"
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert Delegate().backend() == "claude_cli"
+    assert Delegate(worker_backend="api").backend() == "api"
+    with pytest.raises(ValueError):
+        Delegate(worker_backend="nope").backend()
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(shutil.which("claude") is None, reason="claude CLI not installed")
+def test_cli_worker_backend_through_gateway_is_logged_as_worker(make_session, store, monkeypatch):
+    """Subscription mode: the worker is a one-shot `claude -p`, tagged via ANTHROPIC_CUSTOM_HEADERS."""
+    mock = MockLLM(side_policy=lambda body: {"text": "L1778: ERROR pool exhausted (verbatim)"})
+    ms = mock.serve()
+    start_in_thread(ms)
+    gw = Gateway(store, upstream=f"http://127.0.0.1:{ms.server_port}")
+    gs = gw.serve(port=0)
+    start_in_thread(gs)
+    s = make_session(modules={"m3_delegate": {"worker_backend": "claude_cli"}},
+                     task="why do orders fail")
+    monkeypatch.setenv("PRISM_GATEWAY_URL", f"http://127.0.0.1:{gs.server_port}/run/{s.run_id}")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-mock")  # the CLI authenticates to the mock
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+    try:
+        rt = Runtime.build(s, ALL, layer="tool")
+        out = rt.on_tool_result(res("Bash", "shell", {"command": "cat logs/api.log"}, big()))
+    finally:
+        gs.shutdown()
+        ms.shutdown()
+    assert out is not None, s.store.events(s.run_id, "delegate_error")
+    assert "pool exhausted" in out.text
+    worker = [r for r in store.requests(s.run_id) if r["path"].startswith("/v1/messages")]
+    assert worker and {r["role"] for r in worker} == {"worker"}
+    sent = [b for b in mock.requests if "why do orders fail" in json.dumps(b)]
+    assert sent and sent[-1]["model"] == "claude-haiku-5-5"
+    assert "on behalf of a coding agent" in json.dumps(sent[-1].get("system"))
