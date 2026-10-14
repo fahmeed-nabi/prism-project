@@ -72,7 +72,7 @@ def _bench_run(args: argparse.Namespace) -> int:
         return 2
     out = args.out or f"runs/bench-{time.strftime('%Y%m%d-%H%M%S')}{'-mock' if args.mock else ''}"
     bench = Bench(out, mock=args.mock, api_key=api_key, max_turns=args.max_turns)
-    bench.matrix(tasks, conds, args.reps, args.model)
+    bench.matrix(tasks, conds, args.reps, args.model, tuple(args.harnesses.split(",")))
     print(f"results: {out}/results.jsonl")
     return 0
 
@@ -119,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--tasks", help="comma-separated (default: all)")
     br.add_argument("--conditions", help="comma-separated (default: all)")
     br.add_argument("--reps", type=int, default=1)
+    br.add_argument("--harnesses", default="claude_code", help="comma-separated: claude_code,pi")
     br.add_argument("--model", default="claude-sonnet-5-5")
     br.add_argument("--max-turns", type=int, default=60)
     br.add_argument("--mock", action="store_true", help="offline scripted upstream (no spend)")
