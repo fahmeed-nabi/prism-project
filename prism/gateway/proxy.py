@@ -41,6 +41,7 @@ ROLE_HEADER = "x-prism-role"  # "worker" for Prism's own delegated calls (M3); s
 _HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding",
                 "keep-alive", "proxy-connection", "te", "upgrade", ROLE_HEADER}
 _SCALE_EMA = 0.5
+RATELIMIT_PREFIXES = ("anthropic-ratelimit-", "retry-after")
 
 
 class QuietServer(ThreadingHTTPServer):
@@ -171,6 +172,11 @@ class _Handler(BaseHTTPRequestHandler):
                                                              "message": f"prism gateway: {e}"}})
             return
         streaming = "text/event-stream" in (resp.getheader("Content-Type") or "")
+        if telemetry:
+            limits = {k.lower(): v for k, v in resp.getheaders()
+                      if k.lower().startswith(RATELIMIT_PREFIXES)}
+            if limits:  # the runner reads these to wait out a usage limit (and to pace runs)
+                gw.store.log_event(run_id, "ratelimit", "", status=resp.status, headers=limits)
         self.send_response(resp.status)
         for k, v in resp.getheaders():
             if k.lower() not in _HOP_HEADERS and k.lower() != "content-encoding":
