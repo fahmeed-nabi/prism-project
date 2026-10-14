@@ -9,11 +9,19 @@ translates the decision back:
   PostToolUse  new text      -> updatedToolOutput in the tool's native output schema
 
 Built-in tool output shapes (observed on Claude Code 2.1.274):
-  Bash  {stdout, stderr, interrupted, isImage, noOutputExpected}
+  Bash  {stdout, stderr, interrupted, isImage, noOutputExpected[, persistedOutputPath,
+        persistedOutputSize]}
   Read  {type: "text", file: {filePath, content, numLines, startLine, totalLines}}
   Grep  {mode, numFiles, filenames, content, numLines, totalLines}
   Glob  {filenames, durationMs, numFiles, truncated, ...}   (not rewritten)
   MCP   list of content blocks, or a string
+
+Native offloading: Bash output above ~30K chars is saved by Claude Code to
+``~/.claude/projects/.../tool-results/<id>`` and the model sees a ~2KB ``<persisted-output>``
+preview; ``stdout`` in the hook payload is truncated to 30K chars. The adapter therefore reads the
+full output from ``persistedOutputPath``, and drops the persisted fields when it rewrites (otherwise
+Claude Code keeps rendering its own preview). Later reads of a tool-results file are the native
+mechanism's recovery debt and are logged as ``native_expand``.
 
 The hook never fails the agent: any error is logged and the event passes through unchanged.
 """
@@ -22,9 +30,14 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 import time
+from pathlib import Path
 from typing import Any
+
+PERSISTED_KEYS = ("persistedOutputPath", "persistedOutputSize")
+_NATIVE_RESULTS_RE = re.compile(r"[\\/]tool-results[\\/]")
 
 from prism.adapters.base import CLAUDE_CODE
 from prism.core.runtime import Runtime
@@ -44,6 +57,9 @@ def to_text(tool: str, resp: Any) -> str | None:
     if tool == "Bash" and "stdout" in resp:
         if resp.get("isImage"):
             return None
+        persisted = resp.get("persistedOutputPath")
+        if persisted and Path(persisted).is_file():
+            return Path(persisted).read_text(encoding="utf-8", errors="replace")
         err = resp.get("stderr") or ""
         return resp.get("stdout", "") + (("\n" + err) if err else "")
     if tool == "Read" and isinstance(resp.get("file"), dict) and resp.get("type") == "text":
@@ -62,6 +78,8 @@ def from_text(tool: str, resp: Any, text: str) -> Any:
     out = copy.deepcopy(resp)
     if tool == "Bash":
         out["stdout"], out["stderr"] = text, ""
+        for k in PERSISTED_KEYS:
+            out.pop(k, None)
     elif tool == "Read":
         n = text.count("\n") + 1
         out["file"].update(content=text, numLines=n, startLine=1, totalLines=n)
@@ -82,6 +100,8 @@ def handle(payload: dict[str, Any], session: Session | None = None) -> dict[str,
 
     if event == "PreToolUse":
         s.log("tool_call", "", tool=tool, call_id=call.call_id, tool_kind=call.kind)
+        if any(isinstance(v, str) and _NATIVE_RESULTS_RE.search(v) for v in call.args.values()):
+            s.log("native_expand", "native_persist", tool=tool, call_id=call.call_id)
         d = rt.on_tool_call(call)
         if d is None:
             return None
@@ -96,8 +116,10 @@ def handle(payload: dict[str, Any], session: Session | None = None) -> dict[str,
     if event == "PostToolUse":
         resp = payload.get("tool_response")
         text = to_text(tool, resp)
+        persisted = isinstance(resp, dict) and bool(resp.get("persistedOutputPath"))
         s.log("tool_result", "", tool=tool, call_id=call.call_id, tool_kind=call.kind,
-              tokens=estimate_tokens(text) if text is not None else None)
+              tokens=estimate_tokens(text) if text is not None else None,
+              native_persisted=persisted)
         if text is None:
             return None
         out = rt.on_tool_result(ToolResult(call, text, raw=resp))

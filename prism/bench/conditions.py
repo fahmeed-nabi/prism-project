@@ -1,0 +1,43 @@
+"""Experimental conditions (plan §7.2): one Prism config per condition.
+
+The same dict configures every adapter, which is the "same optimization through both harnesses"
+requirement: only the harness launcher differs between a Claude Code and a Pi run.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# M2's trigger is relative to a context budget, not the model's full window: 1M-token windows
+# would never trigger on these tasks. 100K sits below Claude Code's native auto-compaction.
+MASK_WINDOW = 100_000
+
+M1B = {"m1b_pd_out": {"max_tier": 2}}
+M2 = {"m2_masking": {"variant": "relevance", "context_window": MASK_WINDOW}}
+M4 = {"m4_offload": {"variant": "headroom"}}
+M5 = {"m5_result_cache": {"variant": "workspace"}}
+
+CONDITIONS: dict[str, dict[str, Any]] = {
+    "C0_baseline": {},
+    "C1_pdout": M1B,
+    "C2_masking": M2,
+    # C3 (M3 delegation) and C7 (Planner) land in the Oct 19-30 / Nov milestones.
+    "C4_offload": M4,
+    "C5_cache": M5,
+    # Naive stack: everything on, config order = dispatch order. M5 first so pointers win on
+    # repeats; M1b claims large outputs before M4 sees them (first claimant wins).
+    "C6_stack": {**M5, **M1B, **M4, **M2},
+    # Baseline-variant ablations (run on the tasks where each module matters most).
+    "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
+    "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
+    "A_m2_recency": {"m2_masking": {"variant": "recency", "context_window": MASK_WINDOW}},
+    "A_m1b_tier0": {"m1b_pd_out": {"max_tier": 0}},
+    "A_m1b_tier1": {"m1b_pd_out": {"max_tier": 1}},
+    "A_m5_exact": {"m5_result_cache": {"variant": "exact"}},
+}
+
+
+def config_for(condition: str) -> dict[str, Any]:
+    if condition not in CONDITIONS:
+        raise KeyError(f"unknown condition {condition!r}; known: {sorted(CONDITIONS)}")
+    return {"prism": {"name": condition}, "modules": CONDITIONS[condition]}

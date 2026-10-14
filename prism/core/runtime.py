@@ -135,4 +135,5 @@ class Runtime:
         key = source_key(call)
         prior = self.session.store.artifacts_for_source(self.session.run_id, key)
         if prior:
-            self.session.log("reread", prior[0]["module"], source=key, refs=[p["ref"] for p in prior])
+            self.session.log("reread", prior[0]["module"], source=key, call_id=call.call_id,
+                             refs=[p["ref"] for p in prior])

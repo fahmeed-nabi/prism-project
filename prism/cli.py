@@ -56,6 +56,39 @@ def _capabilities(args: argparse.Namespace) -> int:
     return 0
 
 
+def _bench_run(args: argparse.Namespace) -> int:
+    import os
+    import time
+
+    from prism.bench.conditions import CONDITIONS
+    from prism.bench.runner import Bench
+    from prism.bench.tasks import TASKS
+
+    tasks = args.tasks.split(",") if args.tasks else list(TASKS)
+    conds = args.conditions.split(",") if args.conditions else list(CONDITIONS)
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not args.mock and not api_key:
+        print("live runs need ANTHROPIC_API_KEY (or pass --mock for an offline dry run)")
+        return 2
+    out = args.out or f"runs/bench-{time.strftime('%Y%m%d-%H%M%S')}{'-mock' if args.mock else ''}"
+    bench = Bench(out, mock=args.mock, api_key=api_key, max_turns=args.max_turns)
+    bench.matrix(tasks, conds, args.reps, args.model)
+    print(f"results: {out}/results.jsonl")
+    return 0
+
+
+def _bench_report(args: argparse.Namespace) -> int:
+    from prism.bench.report import load, markdown, summarize
+
+    text = markdown(summarize(load(args.results)), args.title)
+    if args.out:
+        from pathlib import Path
+
+        Path(args.out).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="prism")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -80,6 +113,22 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("capabilities", help="print the module x harness capability matrix")
     c.add_argument("modules", nargs="*")
     c.set_defaults(fn=_capabilities)
+
+    b = sub.add_parser("bench", help="PrismBench").add_subparsers(dest="bench_cmd", required=True)
+    br = b.add_parser("run", help="run a task x condition matrix")
+    br.add_argument("--tasks", help="comma-separated (default: all)")
+    br.add_argument("--conditions", help="comma-separated (default: all)")
+    br.add_argument("--reps", type=int, default=1)
+    br.add_argument("--model", default="claude-sonnet-5-5")
+    br.add_argument("--max-turns", type=int, default=60)
+    br.add_argument("--mock", action="store_true", help="offline scripted upstream (no spend)")
+    br.add_argument("--out")
+    br.set_defaults(fn=_bench_run)
+    rp = b.add_parser("report", help="summarize results.jsonl")
+    rp.add_argument("results", help="results.jsonl or its directory")
+    rp.add_argument("--out", help="write markdown here")
+    rp.add_argument("--title", default="PrismBench results")
+    rp.set_defaults(fn=_bench_report)
     return p
 
 
