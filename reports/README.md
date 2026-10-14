@@ -22,7 +22,7 @@ This directory tracks Prism's progress against the CS 6501 project milestones. I
 |---|---|---|
 | Sep 30 – Oct 2 | Gateway pass-through spike on Claude Code; cache-usage fields; hook versions; state store; telemetry; baseline (C0) runner | **done**. Gateway with SSE relay and cost telemetry; Claude Code spike against an offline mock; C0 runner |
 | Oct 5 – 16 | M1, simplified M2 (with byte-stability tests), M4, M5; Claude Code adapter | **done**. M1a, M1b, M2, M4, M5; Claude Code adapter (hooks + MCP + exit-code wrapper) |
-| Oct 19 – 30 | Pi adapter; M3; pilot (~24 live runs); checkpoint talk | Pi adapter **done**, M3 **done**. **Pilot blocked** on an API key, a budget decision, and a model choice; talk not started |
+| Oct 19 – 30 | Pi adapter; M3; pilot (~24 live runs); checkpoint talk | Pi adapter **done**, M3 **done**. Live runs **unblocked** on the claude.ai Pro login with Sonnet 4.6 (Claude Code only; Pi needs an API key). Calibration run done; pilot and talk next |
 | Nov 2 – 20 | Planner v1; full matrix; Headroom/RTK/context-mode reference runs; third-harness proxy demo | pending |
 | Nov 23 – Dec 9 | Analysis; live baseline-vs-Planner demo; report + presentation | pending |
 
@@ -36,14 +36,16 @@ This directory tracks Prism's progress against the CS 6501 project milestones. I
 - [Offline dry run, Claude Code](results/2026-10-13-dryrun-mock.md): 28 runs, pipeline validation
 - [Offline dry run, Pi](results/2026-10-13-dryrun-pi-mock.md): pipeline validation of the second harness
 - [M1a tool-disclosure probe](results/2026-10-13-m1a-probe-mock.md): eager vs. native tool search vs. router under emulated caching
+- [Live calibration run](results/2026-10-13-calibration-live.md): first live run (Pro login, Sonnet 4.6), pilot sizing, and findings F10 (subscription caching uses the 1-hour TTL) and F11 (live agents avoid huge outputs)
 
 ## Reproducing
 
 ```bash
 pip install -e ".[dev,headroom]"
-pytest                                   # 90 tests; e2e tests need the `claude` CLI and Pi (.tools/pi)
+pytest                                   # 94 tests; e2e tests need the `claude` CLI and Pi (.tools/pi)
 prism capabilities                       # module x harness capability matrix
 prism bench run --mock --tasks log_triage --conditions C0_baseline,A_m4_dedupe   # offline, no spend
-ANTHROPIC_API_KEY=... prism bench run --tasks log_triage --conditions C0_baseline,C4_offload --reps 2
+prism bench run --tasks log_triage --conditions C0_baseline,C4_offload --reps 2   # live: API key if set, else the Claude Code login
+prism bench run --resume --out runs/<dir> ...   # continue after a usage-limit stop
 prism bench report runs/<dir>
 ```
