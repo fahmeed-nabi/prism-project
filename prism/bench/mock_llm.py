@@ -108,6 +108,7 @@ class MockLLM:
         self.requests: list[dict[str, Any]] = []
         self.raw_bodies: list[bytes] = []
         self._n = 0
+        self.extra_headers: dict[str, str] = {}  # e.g. rate-limit headers for tests
 
     def respond(self, body: dict[str, Any]) -> tuple[dict[str, Any], str]:
         step = self.policy(body) if body.get("tools") else self.side_policy(body)
@@ -163,6 +164,8 @@ class MockLLM:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                for k, v in mock.extra_headers.items():
+                    self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -198,6 +201,8 @@ class MockLLM:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Transfer-Encoding", "chunked")
+                for k, v in mock.extra_headers.items():
+                    self.send_header(k, v)
                 self.end_headers()
                 for name, data in events:
                     payload = f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()

@@ -124,6 +124,12 @@ class Store:
         rows = self._conn().execute(q + " ORDER BY id", args).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
+    def last_event(self, kind: str) -> dict[str, Any] | None:
+        """Most recent event of a kind across all runs (e.g. the latest rate-limit headers)."""
+        row = self._conn().execute(
+            "SELECT * FROM events WHERE kind=? ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
+        return {**dict(row), "data": json.loads(row["data"])} if row else None
+
     # -- requests (gateway telemetry) -------------------------------------------------------
     def log_request(self, run_id: str, **f: Any) -> None:
         cols = ["ts", "role", "model", "path", "status", "latency_ms", "ttft_ms", "input_tokens",

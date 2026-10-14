@@ -59,27 +59,36 @@ def _capabilities(args: argparse.Namespace) -> int:
 def _bench_run(args: argparse.Namespace) -> int:
     import os
     import time
+    from pathlib import Path
 
     from prism.bench.conditions import CONDITIONS
+    from prism.bench.recovery import Plan, RecoveryPolicy
     from prism.bench.runner import SUBSCRIPTION_PI, Bench
     from prism.bench.tasks import TASKS
 
-    tasks = args.tasks.split(",") if args.tasks else list(TASKS)
-    conds = args.conditions.split(",") if args.conditions else list(CONDITIONS)
-    harnesses = tuple(args.harnesses.split(","))
+    if args.resume and not args.out:
+        print("--resume needs --out <the run directory to continue>")
+        return 2
+    saved = Path(args.out or "", "plan.json")
+    if args.plan:
+        plan = Plan.load(args.plan)
+    elif args.resume and saved.is_file() and not (args.tasks or args.conditions):
+        plan = Plan.load(saved)  # continue exactly the matrix that was started
+    else:
+        plan = Plan.grid(args.tasks.split(",") if args.tasks else list(TASKS),
+                         args.conditions.split(",") if args.conditions else list(CONDITIONS),
+                         args.reps, args.model, args.harnesses.split(","))
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not args.mock and not api_key:
-        if "pi" in harnesses:
+        if "pi" in plan.harnesses:
             print(SUBSCRIPTION_PI)
             return 2
         print("no ANTHROPIC_API_KEY: using the Claude Code login (subscription usage); "
               "costs are reported at API list prices", flush=True)
-    if args.resume and not args.out:
-        print("--resume needs --out <the run directory to continue>")
-        return 2
     out = args.out or f"runs/bench-{time.strftime('%Y%m%d-%H%M%S')}{'-mock' if args.mock else ''}"
     bench = Bench(out, mock=args.mock, api_key=api_key, max_turns=args.max_turns)
-    bench.matrix(tasks, conds, args.reps, args.model, harnesses, resume=args.resume)
+    policy = RecoveryPolicy(wait_on_limit=not args.no_wait, max_utilization=args.max_utilization)
+    bench.execute(plan, resume=args.resume, policy=policy)
     print(f"results: {out}/results.jsonl")
     return 0
 
@@ -131,8 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--max-turns", type=int, default=60)
     br.add_argument("--mock", action="store_true", help="offline scripted upstream (no spend)")
     br.add_argument("--out")
+    br.add_argument("--plan", help="JSON plan: {model, reps, harnesses, cells: [{task, conditions}]}")
     br.add_argument("--resume", action="store_true",
-                    help="skip runs already completed in --out (after a usage-limit stop)")
+                    help="continue the plan saved in --out, skipping completed runs")
+    br.add_argument("--no-wait", action="store_true",
+                    help="stop at a usage limit instead of sleeping until it resets")
+    br.add_argument("--max-utilization", type=float, default=0.9,
+                    help="pause before a run once the 5-hour usage window is this full")
     br.set_defaults(fn=_bench_run)
     rp = b.add_parser("report", help="summarize results.jsonl")
     rp.add_argument("results", help="results.jsonl or its directory")

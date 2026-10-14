@@ -16,7 +16,12 @@ def load(path: str | Path) -> list[dict[str, Any]]:
     p = Path(path)
     if p.is_dir():
         p = p / "results.jsonl"
-    rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:  # blank or torn line (runner killed mid-write)
+            continue
     from prism.bench.metrics import MAX_GAP_S
 
     # Aborted runs (usage limit) are re-run; stalled runs (cache expired mid-run) are invalid.
