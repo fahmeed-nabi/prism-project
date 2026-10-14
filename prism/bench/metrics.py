@@ -29,6 +29,7 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
     lat = [r["latency_ms"] for r in ok if r["latency_ms"] is not None]
     peak = max((r["input_tokens"] + r["cache_write_5m"] + r["cache_write_1h"] + r["cache_read"]
                 for r in ok), default=0)
+    workers = [r for r in ok if r["role"] == "worker"]
     by_model: dict[str, int] = {}
     for r in ok:
         by_model[r["model"]] = by_model.get(r["model"], 0) + 1
@@ -68,6 +69,8 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
         "calls_by_model": by_model,
         "cost_usd": round(sum(priced), 6),
         "unpriced_calls": len(ok) - len(priced),
+        "worker_calls": len(workers),
+        "worker_cost_usd": round(sum(r["cost_usd"] or 0 for r in workers), 6),
         **tok,
         "total_input_tokens": total_in,
         "peak_context_tokens": peak,
