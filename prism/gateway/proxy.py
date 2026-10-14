@@ -37,8 +37,9 @@ log = logging.getLogger("prism.gateway")
 
 GATEWAY_CAPABILITIES = frozenset({Capability.REQUEST_REWRITE, Capability.TELEMETRY})
 _RUN_PATH = re.compile(r"^/run/([A-Za-z0-9_.\-]+)(/.*)$")
+ROLE_HEADER = "x-prism-role"  # "worker" for Prism's own delegated calls (M3); stripped upstream
 _HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding",
-                "keep-alive", "proxy-connection", "te", "upgrade"}
+                "keep-alive", "proxy-connection", "te", "upgrade", ROLE_HEADER}
 _SCALE_EMA = 0.5
 
 
@@ -147,7 +148,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _forward(self, run_id: str, path: str, raw: bytes, telemetry: bool) -> None:
         gw = self.gw
         body_obj, applied = None, []
-        if telemetry:
+        if telemetry and self.headers.get(ROLE_HEADER, "main") == "main":
             try:
                 raw, body_obj, applied = gw.transform(run_id, raw)
             except Exception as e:  # a module bug must not take the agent down
@@ -222,12 +223,18 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             usage, stop, _ = parse_json_response(body_bytes)
             model = None
+        if body_obj is None and raw:
+            try:
+                body_obj = json.loads(raw)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                body_obj = {}
         model = model or (body_obj or {}).get("model", "")
         est_in = estimate_tokens(raw.decode("utf-8", "replace")) if raw else 0
-        if status == 200:
+        if status == 200 and self.headers.get(ROLE_HEADER, "main") == "main":
             gw._update_scale(run_id, est_in, usage.total_input)
         gw.store.log_request(
-            run_id, role="main", model=model, path=path, status=status, latency_ms=latency,
+            run_id, role=self.headers.get(ROLE_HEADER, "main"), model=model, path=path,
+            status=status, latency_ms=latency,
             ttft_ms=ttft, input_tokens=usage.input_tokens, cache_write_5m=usage.cache_write_5m,
             cache_write_1h=usage.cache_write_1h, cache_read=usage.cache_read,
             output_tokens=usage.output_tokens, cost_usd=cost_usd(model, usage),
