@@ -49,10 +49,15 @@ PI = AdapterProfile(
     name="pi",
     capabilities=frozenset({C.REQUEST_REWRITE, C.TELEMETRY, C.TOOL_OUTPUT_REWRITE,
                             C.TOOL_INPUT_REWRITE, C.TOOL_SHORT_CIRCUIT, C.AGENT_TOOLS}),
-    native=(NativeFeature("compaction", "m2_masking", "settings compaction.enabled=false"),),
+    native=(
+        NativeFeature("compaction", "m2_masking", "settings compaction.enabled=false"),
+        NativeFeature("built-in tool truncation (50KB / 2000 lines, full output to a temp file)",
+                      "m4_offload", ""),
+    ),
     fidelity={
         C.TOOL_SHORT_CIRCUIT.value: "tool_call handler returns {block, reason}",
-        C.TOOL_OUTPUT_REWRITE.value: "tool_result handler returns a content patch",
+        C.TOOL_OUTPUT_REWRITE.value: "tool_result handler returns a content patch; fires for failed "
+                                     "calls too (isError), so no exit-code wrapper is needed",
         C.REQUEST_REWRITE.value: "via the gateway (provider baseUrl) or the `context` event",
         C.AGENT_TOOLS.value: "pi.registerTool (Pi has no MCP)",
     },
