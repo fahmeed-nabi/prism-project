@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,9 +37,20 @@ class Task:
     def check(self, work: Path, final_text: str) -> Check:
         raise NotImplementedError
 
+    harnesses: tuple[str, ...] = ("claude_code", "pi")
+
+    def mcp_servers(self) -> list[dict[str, Any]]:
+        """MCP servers the task needs attached ({name, command, args})."""
+        return []
+
     def dry_run_steps(self, work: Path) -> list[dict[str, Any]]:
         """A plausible scripted trajectory for the offline mock (pipeline validation only)."""
         return [{"text": "done"}]
+
+    def dry_run_policy(self, work: Path) -> Callable[[dict[str, Any]], dict[str, Any]] | None:
+        """Override when the scripted trajectory must react to the request (e.g. which tools are
+        offered); None means use ``dry_run_steps``."""
+        return None
 
     @staticmethod
     def read_answer(work: Path, final_text: str) -> str:

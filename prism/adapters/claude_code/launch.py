@@ -24,11 +24,22 @@ def settings(python: str = sys.executable, hooks: bool = True) -> dict:
     return {"hooks": {"PreToolUse": entry, "PostToolUse": entry, "PostToolUseFailure": entry}}
 
 
-def mcp_config(env: dict[str, str], python: str = sys.executable) -> dict:
+def mcp_config(env: dict[str, str], python: str = sys.executable,
+               servers: list[dict] | None = None, router: bool = False) -> dict:
+    """Prism's own server (prism_expand) plus the task's MCP servers: attached directly (eager
+    baseline), or behind Prism's cache-stable router when M1a is enabled."""
     keys = ("PRISM_RUN_ID", "PRISM_DB", "PRISM_CONFIG", "PRISM_TASK")
-    return {"mcpServers": {"prism": {"command": python,
-                                     "args": ["-m", "prism.adapters.mcp_generic.server"],
-                                     "env": {k: env[k] for k in keys if k in env}}}}
+    penv = {k: env[k] for k in keys if k in env}
+    out = {"prism": {"command": python, "args": ["-m", "prism.adapters.mcp_generic.server"],
+                     "env": penv}}
+    servers = servers or []
+    if router and servers:
+        out["prism_router"] = {"command": python, "args": ["-m", "prism.adapters.mcp_generic.router"],
+                               "env": {**penv, "PRISM_ROUTER_SERVERS": json.dumps(servers)}}
+    else:
+        for srv in servers:
+            out[srv["name"]] = {"command": srv["command"], "args": list(srv.get("args", []))}
+    return {"mcpServers": out}
 
 
 def environment(base_url: str, run_id: str, db: str, config_path: str | None = None,
@@ -53,12 +64,13 @@ def environment(base_url: str, run_id: str, db: str, config_path: str | None = N
 
 
 def command(prompt: str, model: str, env: dict[str, str], hooks: bool = True,
-            mcp: bool = True, max_turns: int | None = None, claude_bin: str = "claude") -> list[str]:
+            mcp: bool = True, max_turns: int | None = None, claude_bin: str = "claude",
+            servers: list[dict] | None = None, router: bool = False) -> list[str]:
     cmd = [claude_bin, "-p", prompt, "--output-format", "json", "--model", model,
            "--permission-mode", "bypassPermissions", "--setting-sources", "project,local",
            "--strict-mcp-config", "--settings", json.dumps(settings(hooks=hooks))]
     if mcp:
-        cmd += ["--mcp-config", json.dumps(mcp_config(env))]
+        cmd += ["--mcp-config", json.dumps(mcp_config(env, servers=servers, router=router))]
     if max_turns:
         cmd += ["--max-turns", str(max_turns)]
     return cmd

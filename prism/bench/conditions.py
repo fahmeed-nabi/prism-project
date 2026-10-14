@@ -17,13 +17,15 @@ M2 = {"m2_masking": {"variant": "relevance", "context_window": MASK_WINDOW}}
 M4 = {"m4_offload": {"variant": "headroom"}}
 M5 = {"m5_result_cache": {"variant": "workspace"}}
 M3 = {"m3_delegate": {"variant": "task_class"}}
+M1A = {"m1a_tool_router": {"top_k": 5}}
 
 CONDITIONS: dict[str, dict[str, Any]] = {
     "C0_baseline": {},
     # Baseline + the Claude Code Bash exit-code wrapper only: isolates the wrapper's own effect
     # (failures become successful results ending in "[exit code: N]") from the modules'.
     "C0_wrap": {},
-    "C1_pdout": M1B,
+    "C1_pdout": M1B,  # M1b; on the many_tool task M1 = M1a (see C1a_router)
+    "C1a_router": M1A,
     "C2_masking": M2,
     "C3_delegate": M3,
     # C7 (Planner) lands in the Nov milestone.
@@ -32,7 +34,7 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Naive stack: everything on, config order = dispatch order. M5 first so pointers win on
     # repeats; M3 claims data/log/doc outputs, M1b the rest, before M4 sees them (first
     # claimant wins).
-    "C6_stack": {**M5, **M3, **M1B, **M4, **M2},
+    "C6_stack": {**M1A, **M5, **M3, **M1B, **M4, **M2},
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -41,11 +43,15 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "A_m1b_tier1": {"m1b_pd_out": {"max_tier": 1}},
     "A_m5_exact": {"m5_result_cache": {"variant": "exact"}},
     "A_m3_lines": {"m3_delegate": {"variant": "lines"}},
+    # Harness-native reference points (plan §5.5): the native feature is that harness's baseline.
+    # Claude Code tool search defers MCP and most built-in tool schemas behind ToolSearch.
+    "N_cc_toolsearch": {},
 }
 
 
 ADAPTER_OPTIONS: dict[str, dict[str, Any]] = {
     "C0_wrap": {"claude_code": {"wrap_bash": True}},
+    "N_cc_toolsearch": {"claude_code": {"env": {"ENABLE_TOOL_SEARCH": "true"}}},
 }
 
 
