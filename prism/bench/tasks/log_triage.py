@@ -18,6 +18,7 @@ from prism.bench.tasks.base import ANSWER_FILE, Check, Task
 SERVICES = ["api", "billing", "worker", "gateway"]
 CONFIG_KEYS = ["http.timeout_ms", "cache.ttl_s", "retry.max", "feature.new_checkout",
                "log.level", "queue.batch_size", "db.statement_timeout_ms", "tls.min_version"]
+QUIET_BEFORE_MIN = 30
 
 
 class LogTriage(Task):
@@ -49,8 +50,19 @@ class LogTriage(Task):
         start = datetime(2026, 10, 1, 13, 0, 0)
         deploys = self._deploys()
         culprit_i = self.CULPRIT
-        deploy_times = sorted(start + timedelta(seconds=rng.randrange(0, 7200)) for _ in deploys)
         incident = datetime(2026, 10, 1, 14, 5, 0)
+        # Only the culprit deploys near the onset. A random change landing there (the first live
+        # pilot drew "api http.timeout_ms 41 -> 4" five minutes before it) is a second plausible
+        # cause, and the task would measure the model's guess instead of the context.
+        quiet = (incident - timedelta(minutes=QUIET_BEFORE_MIN), incident + timedelta(minutes=5))
+
+        def deploy_time() -> datetime:
+            while True:
+                t = start + timedelta(seconds=rng.randrange(0, 7200))
+                if not quiet[0] <= t <= quiet[1]:
+                    return t
+
+        deploy_times = sorted(deploy_time() for _ in deploys)
         deploy_times[culprit_i] = incident - timedelta(minutes=3, seconds=17)
         (work / "logs").mkdir(parents=True, exist_ok=True)
         for si, svc in enumerate(SERVICES):

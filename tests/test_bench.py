@@ -34,6 +34,24 @@ def test_log_triage_key_is_in_logs_not_on_error_line(tmp_path):
     assert not t.check(tmp_path, "").success
 
 
+
+def test_log_triage_has_one_plausible_cause(tmp_path):
+    """No other deploy lands near the onset (a live pilot run picked such a near-miss)."""
+    import re as _re
+    from datetime import datetime, timedelta
+
+    t = TASKS["log_triage"]()
+    t.setup(tmp_path)
+    incident = datetime(2026, 10, 1, 14, 5)
+    near = []
+    for f in (tmp_path / "logs").iterdir():
+        for line in f.read_text().splitlines():
+            if "config reload" in line:
+                ts = datetime.fromisoformat(line.split("Z ")[0])
+                if incident - timedelta(minutes=30) <= ts <= incident + timedelta(minutes=5):
+                    near.append(_re.search(r"d-[0-9a-f]{6}", line).group())
+    assert near == [t.key]
+
 def test_data_analysis_checker(tmp_path):
     t = TASKS["data_analysis"]()
     t.setup(tmp_path)
