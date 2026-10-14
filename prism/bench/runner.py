@@ -13,7 +13,8 @@ whole pipeline (harness, hooks, MCP, gateway, metrics), not an experiment.
 Live runs authenticate with ``ANTHROPIC_API_KEY`` when given, otherwise with the harness's own
 login (Claude Code's claude.ai subscription). Costs are always priced at API list rates by the
 gateway, so subscription runs report API-equivalent dollars. A run that ends on a usage limit
-(HTTP 429) is recorded as aborted, the matrix stops, and ``resume=True`` picks up where it left off.
+(HTTP 429) is recorded as aborted and re-run after the window resets; see ``recovery`` for the
+full list of interruptions the runner survives.
 """
 
 from __future__ import annotations
@@ -30,8 +31,17 @@ from typing import Any
 from prism.adapters.claude_code import launch as cc_launch
 from prism.adapters.pi import launch as pi_launch
 from prism.bench.conditions import config_for
-from prism.bench.metrics import run_metrics
+from prism.bench.metrics import MAX_GAP_S, run_metrics
 from prism.bench.mock_llm import MockLLM, script_policy, start_in_thread
+from prism.bench.recovery import (
+    Plan,
+    RecoveryPolicy,
+    StopMatrix,
+    classify,
+    limit_wait,
+    runner_lock,
+    sleep_until,
+)
 from prism.bench.tasks import TASKS, Task
 from prism.bench.tasks.base import state_digest
 from prism.core.store import Store
@@ -81,6 +91,7 @@ class Bench:
         self.auth = "mock" if mock else ("api_key" if api_key else "subscription")
         self.timeout_s, self.max_turns = timeout_s, max_turns
         self.versions = versions()
+        self.sleep, self.now = time.sleep, time.time  # injectable for tests
 
     def _start_gateway(self, upstream: str) -> tuple[Any, int]:
         gw = Gateway(self.store, upstream=upstream)
@@ -165,56 +176,96 @@ class Bench:
         final_text = str(harness_out.get("result", ""))
         check = task.check(work, final_text)
         statuses = [r["status"] for r in self.store.requests(run_id) if r["role"] == "main"]
-        limited = not check.success and (harness_out.get("api_error_status") == 429
-                                         or (bool(statuses) and statuses[-1] == 429))
+        limits = [e["data"].get("status") for e in self.store.events(run_id, "ratelimit")]
+        metrics = run_metrics(self.store, run_id)
+        aborted = classify(check.success, harness_out, statuses, limits,
+                           metrics["max_request_gap_s"], MAX_GAP_S)
         record = {
             "run_id": run_id, **asdict(spec), "mock": self.mock, "auth": self.auth,
-            "task_state": digest, "aborted": "rate_limited" if limited else None,
+            "task_state": digest, "aborted": aborted,
             "success": check.success, "check_detail": check.detail,
             "wall_s": round(wall, 2), "exit_code": code, "timed_out": timed_out,
             "harness_reported_cost_usd": harness_out.get("total_cost_usd"),
             "harness_turns": harness_out.get("num_turns"),
             "harness_is_error": harness_out.get("is_error"),
-            "metrics": run_metrics(self.store, run_id), "config": config, "versions": self.versions,
+            "metrics": metrics, "config": config, "versions": self.versions,
         }
         with open(self.out / "results.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         return record
 
     def completed(self) -> set[tuple]:
-        """(task, condition, harness, rep, model) of finished, non-aborted runs in this out dir."""
+        """(task, condition, harness, rep, model) of finished, non-aborted runs in this out dir.
+        A torn last line (runner killed mid-write) is ignored, so that run is re-run."""
         path = self.out / "results.jsonl"
         if not path.exists():
             return set()
         done = set()
         for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
+            try:
                 r = json.loads(line)
-                if not r.get("aborted"):
-                    done.add((r["task"], r["condition"], r["harness"], r["rep"], r["model"]))
+            except json.JSONDecodeError:
+                continue
+            if not r.get("aborted"):
+                done.add((r["task"], r["condition"], r["harness"], r["rep"], r["model"]))
         return done
 
     def matrix(self, tasks: list[str], conditions: list[str], reps: int, model: str,
-               harnesses: tuple[str, ...] = ("claude_code",),
-               resume: bool = False) -> list[dict[str, Any]]:
-        """Interleave conditions within each (task, rep) so time-varying API behavior (cache
-        state, load) does not systematically favor one condition. Stops at the first run that
-        hits a usage limit; ``resume`` skips runs already completed in this out dir."""
-        done = self.completed() if resume else set()
-        records = []
-        for rep in range(reps):
-            for task in tasks:
-                for harness in harnesses:
-                    for cond in conditions:
-                        if (task, cond, harness, rep, model) in done:
-                            continue
-                        rec = self.run(RunSpec(task, cond, harness, rep, model))
-                        records.append(rec)
-                        m = rec["metrics"]
-                        print(f"{rec['run_id']}: success={rec['success']} cost=${m['cost_usd']:.4f} "
-                              f"calls={m['api_calls']} wall={rec['wall_s']}s", flush=True)
-                        if rec["aborted"]:
-                            print(f"stopped: {rec['aborted']}. Re-run with --resume --out {self.out} "
-                                  "once the usage window resets.", flush=True)
-                            return records
+               harnesses: tuple[str, ...] = ("claude_code",), resume: bool = False,
+               policy: RecoveryPolicy | None = None) -> list[dict[str, Any]]:
+        return self.execute(Plan.grid(tasks, conditions, reps, model, harnesses), resume, policy)
+
+    def execute(self, plan: Plan, resume: bool = False,
+                policy: RecoveryPolicy | None = None) -> list[dict[str, Any]]:
+        """Run a plan to completion, surviving usage limits and transient failures. The plan is
+        saved as ``plan.json`` so ``--resume`` re-runs the same matrix. Returns the records of
+        this invocation; stops early only when it cannot continue unattended."""
+        policy = policy or RecoveryPolicy()
+        records: list[dict[str, Any]] = []
+        with runner_lock(self.out):
+            plan.save(self.out / "plan.json")
+            done = self.completed() if resume else set()
+            todo = [s for s in plan.specs() if s not in done]
+            print(f"{len(todo)} runs to do ({len(done)} already done) -> {self.out}", flush=True)
+            try:
+                for i, key in enumerate(todo, 1):
+                    records.append(self._run_recovering(RunSpec(*key), policy,
+                                                        f"[{i}/{len(todo)}]"))
+            except StopMatrix as e:
+                print(f"stopped: {e}. Continue later with: prism bench run --resume --out "
+                      f"{self.out}", flush=True)
         return records
+
+    def _pace(self, policy: RecoveryPolicy, after_429: bool = False) -> None:
+        """Wait (or raise StopMatrix) based on the latest rate-limit headers the gateway saw."""
+        if self.mock:
+            return
+        ev = self.store.last_event("ratelimit")
+        wait = limit_wait(ev["data"].get("headers") if ev else None, policy, self.now(), after_429)
+        if wait:
+            sleep_until(wait[0], wait[1], self.sleep, self.now)
+
+    def _run_recovering(self, spec: RunSpec, policy: RecoveryPolicy, tag: str) -> dict[str, Any]:
+        retries = waits = 0
+        while True:
+            self._pace(policy)
+            rec = self.run(spec)
+            m = rec["metrics"]
+            print(f"{tag} {rec['run_id']}: success={rec['success']} cost=${m['cost_usd']:.4f} "
+                  f"calls={m['api_calls']} wall={rec['wall_s']}s"
+                  + (f" ABORTED={rec['aborted']}" if rec["aborted"] else ""), flush=True)
+            if not rec["aborted"]:
+                return rec
+            if rec["aborted"] == "rate_limited":
+                if not policy.wait_on_limit or waits >= policy.max_waits:
+                    raise StopMatrix("usage limit reached")
+                waits += 1
+                self._pace(policy, after_429=True)
+                continue
+            retries += 1
+            if retries > policy.retries:
+                print(f"{tag} giving up on {spec.task}/{spec.condition} rep {spec.rep} after "
+                      f"{retries} attempts ({rec['aborted']}); a later --resume retries it",
+                      flush=True)
+                return rec
+            self.sleep(policy.backoff_s * retries)
