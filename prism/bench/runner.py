@@ -31,6 +31,7 @@ from prism.bench.tasks import TASKS, Task
 from prism.bench.tasks.base import state_digest
 from prism.core.store import Store
 from prism.gateway.proxy import Gateway
+from prism.modules.m1a_tool_router import router_enabled
 
 HARNESSES = ("claude_code", "pi")
 
@@ -95,10 +96,13 @@ class Bench:
 
         mock_server = None
         if self.mock:
-            steps = task.dry_run_steps(work)
-            if spec.harness == "pi":
-                steps = [pi_launch.translate_step(st) for st in steps]
-            mock = MockLLM(script_policy(steps))
+            policy = task.dry_run_policy(work)
+            if policy is None:
+                steps = task.dry_run_steps(work)
+                if spec.harness == "pi":
+                    steps = [pi_launch.translate_step(st) for st in steps]
+                policy = script_policy(steps)
+            mock = MockLLM(policy)
             mock_server = mock.serve()
             start_in_thread(mock_server)
             upstream = f"http://127.0.0.1:{mock_server.server_port}"
@@ -108,10 +112,15 @@ class Bench:
 
         key = "sk-mock" if self.mock else self.api_key
         base = f"http://127.0.0.1:{port}"
+        if spec.harness not in task.harnesses:
+            raise ValueError(f"task {task.id} does not support harness {spec.harness}")
         if spec.harness == "claude_code":
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
-                                        task=task.prompt, api_key=key)
-            cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns)
+                                        task=task.prompt, api_key=key,
+                                        extra=config["adapters"].get("claude_code", {}).get("env"))
+            cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns,
+                                    servers=task.mcp_servers(),
+                                    router=router_enabled(config["modules"]))
         elif spec.harness == "pi":
             env = pi_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key)

@@ -4,8 +4,9 @@ from prism.bench.tasks.base import Check, Task
 from prism.bench.tasks.bug_fix import BugFix
 from prism.bench.tasks.data_analysis import DataAnalysis
 from prism.bench.tasks.log_triage import LogTriage
+from prism.bench.tasks.many_tool import ManyTool
 from prism.bench.tasks.repo_qa import RepoQA
 
-TASKS: dict[str, type[Task]] = {t.id: t for t in (LogTriage, DataAnalysis, RepoQA, BugFix)}
+TASKS: dict[str, type[Task]] = {t.id: t for t in (LogTriage, DataAnalysis, RepoQA, BugFix, ManyTool)}
 
 __all__ = ["TASKS", "Check", "Task"]
