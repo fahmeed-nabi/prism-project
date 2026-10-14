@@ -65,7 +65,7 @@ class Bench:
     def __init__(self, out_dir: str | Path, mock: bool = False, api_key: str | None = None,
                  upstream: str = "https://api.anthropic.com", timeout_s: int = 1800,
                  max_turns: int | None = 60):
-        self.out = Path(out_dir)
+        self.out = Path(out_dir).resolve()  # harness cwd is the work dir: paths must be absolute
         self.out.mkdir(parents=True, exist_ok=True)
         self.store = Store(self.out / "prism.sqlite")
         self.mock, self.api_key, self.upstream = mock, api_key, upstream
