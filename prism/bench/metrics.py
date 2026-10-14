@@ -11,6 +11,10 @@ from typing import Any
 
 from prism.core.store import Store
 
+# What Claude Code shows the model for an output it persisted natively: a ~2KB preview plus the
+# file path (chars/4). Savings on such outputs are measured against this, not the full file.
+NATIVE_PREVIEW_TOKENS = 575
+
 
 def _pct(xs: list[float], q: float) -> float | None:
     if not xs:
@@ -50,6 +54,14 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
                       for e in kinds.get("cache_hit", []) if "tokens_before" in e["data"])
     saved_mask = sum(e["data"].get("tokens_saved") or 0 for e in kinds.get("mask_run", []))
     claimed = saved_transform + saved_cache + saved_mask
+    # The same transforms against what the harness alone would have shown. Negative when Prism's
+    # rewrite is larger than the native preview it replaced.
+    persisted_ids = {e["data"].get("call_id") for e in kinds.get("tool_result", [])
+                     if e["data"].get("native_persisted")}
+    saved_vs_native = sum(
+        (min(e["data"].get("tokens_before") or 0, NATIVE_PREVIEW_TOKENS)
+         if e["data"].get("call_id") in persisted_ids else (e["data"].get("tokens_before") or 0))
+        - (e["data"].get("tokens_after") or 0) for e in kinds.get("transform", []))
 
     expand_tokens = sum(e["data"].get("tokens") or 0 for e in kinds.get("expand", []))
     reread_tokens = sum(result_tokens.get(e["data"].get("call_id"), 0) for e in kinds.get("reread", []))
@@ -82,6 +94,7 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
         "transforms": by_module,
         "local_tokens_saved": claimed,
         "local_saved_by_kind": {"transform": saved_transform, "cache": saved_cache, "mask": saved_mask},
+        "transform_saved_vs_native": saved_vs_native,
         "mask_runs": len(kinds.get("mask_run", [])),
         "cache_hits": len(kinds.get("cache_hit", [])),
         "short_circuits": len(kinds.get("short_circuit", [])),
