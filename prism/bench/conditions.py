@@ -19,6 +19,9 @@ M5 = {"m5_result_cache": {"variant": "workspace"}}
 
 CONDITIONS: dict[str, dict[str, Any]] = {
     "C0_baseline": {},
+    # Baseline + the Claude Code Bash exit-code wrapper only: isolates the wrapper's own effect
+    # (failures become successful results ending in "[exit code: N]") from the modules'.
+    "C0_wrap": {},
     "C1_pdout": M1B,
     "C2_masking": M2,
     # C3 (M3 delegation) and C7 (Planner) land in the Oct 19-30 / Nov milestones.
@@ -37,7 +40,13 @@ CONDITIONS: dict[str, dict[str, Any]] = {
 }
 
 
+ADAPTER_OPTIONS: dict[str, dict[str, Any]] = {
+    "C0_wrap": {"claude_code": {"wrap_bash": True}},
+}
+
+
 def config_for(condition: str) -> dict[str, Any]:
     if condition not in CONDITIONS:
         raise KeyError(f"unknown condition {condition!r}; known: {sorted(CONDITIONS)}")
-    return {"prism": {"name": condition}, "modules": CONDITIONS[condition]}
+    return {"prism": {"name": condition}, "modules": CONDITIONS[condition],
+            "adapters": ADAPTER_OPTIONS.get(condition, {})}

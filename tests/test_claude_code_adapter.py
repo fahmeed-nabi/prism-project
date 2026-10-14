@@ -7,7 +7,14 @@ import pytest
 
 from prism.adapters.base import CLAUDE_CODE, PROXY_ONLY, capability_matrix
 from prism.adapters.claude_code import launch
-from prism.adapters.claude_code.hook import from_text, handle, to_text
+from prism.adapters.claude_code.hook import (
+    from_text,
+    handle,
+    split_exit_line,
+    to_text,
+    unwrap,
+    wrap,
+)
 from prism.adapters.mcp_generic import server as mcp
 from prism.bench.mock_llm import MockLLM, start_in_thread
 from prism.gateway.proxy import Gateway
@@ -50,6 +57,47 @@ def test_native_expand_detected(make_session):
     handle(payload("PreToolUse", "Read",
                    {"file_path": r"C:\Users\u\.claude\projects\p\s\tool-results\b1.txt"}), s)
     assert s.store.events(s.run_id, "native_expand")[0]["module"] == "native_persist"
+
+
+def test_wrap_roundtrip_and_exit_line():
+    cmd = "pytest -q"
+    assert unwrap(wrap(cmd)) == cmd and wrap(wrap(cmd)) == wrap(cmd)
+    assert split_exit_line("out\nmore\n[exit code: 1]\n") == ("out\nmore", "[exit code: 1]")
+    assert split_exit_line("no marker") == ("no marker", "")
+
+
+def test_pre_hook_wraps_bash_only_when_tool_modules_active(make_session):
+    on = make_session(modules={"m4_offload": {"variant": "dedupe"}})
+    out = handle(payload("PreToolUse", "Bash", {"command": "pytest -q", "description": "t"}), on)
+    new = out["hookSpecificOutput"]["updatedInput"]
+    assert new["command"] == wrap("pytest -q") and new["description"] == "t"
+    off = make_session(run_id="r2")
+    assert handle(payload("PreToolUse", "Bash", {"command": "ls"}), off) is None
+    forced = make_session(run_id="r3")
+    forced.config.adapters = {"claude_code": {"wrap_bash": True}}
+    assert "updatedInput" in handle(payload("PreToolUse", "Bash", {"command": "ls"}), forced)["hookSpecificOutput"]
+    bg = handle(payload("PreToolUse", "Bash", {"command": "sleep 9", "run_in_background": True}), on)
+    assert bg is None
+
+
+def test_post_hook_keeps_exit_line_outside_compression(make_session):
+    s = make_session(modules={"m1b_pd_out": {"threshold_tokens": 100, "max_tier": 0}})
+    big = "\n".join(f"FAIL test_{i} AssertionError: 1 != 2" for i in range(500)) + "\n[exit code: 1]\n"
+    out = handle(payload("PostToolUse", "Bash", {"command": wrap("pytest")},
+                         {**BASH_RESP, "stdout": big, "stderr": ""}), s)
+    stdout = out["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+    assert stdout.endswith("[exit code: 1]") and "PD-Out" in stdout
+    # modules saw the unwrapped command
+    assert "__prism_rc" not in json.dumps(s.store.events(s.run_id, "transform"))
+
+
+def test_failure_event_logged_not_rewritten(make_session):
+    s = make_session(modules={"m4_offload": {"variant": "dedupe"}})
+    p = payload("PostToolUseFailure", "Bash", {"command": "false"})
+    p["error"] = "Exit code 1\n" + "boom\n" * 100
+    assert handle(p, s) is None
+    ev = s.store.events(s.run_id, "tool_result")[0]["data"]
+    assert ev["failed"] and not ev["rewritable"]
 
 
 def test_shapes_mcp():
@@ -180,3 +228,41 @@ def test_e2e_claude_code_hook_gateway_mcp(tmp_path, store):
     assert store.events("e2e", "transform")[0]["module"] == "m4_offload"
     assert store.events("e2e", "expand")[0]["data"]["mode"] == "query"
     assert store.events("e2e", "hook_overhead")
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(shutil.which("claude") is None, reason="claude CLI not installed")
+def test_e2e_failing_command_output_is_rewritable_via_wrapper(tmp_path, store):
+    """A non-zero exit is a tool failure in Claude Code (no output rewrite possible); the wrapper
+    turns it into a success that ends with the real exit code, so M4 can compress it."""
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "fail.py").write_text(
+        "import sys\nfor i in range(3000):\n    print(f'FAIL test_{i}: AssertionError 1 != 2')\nsys.exit(3)\n")
+    cfg = {"modules": {"m4_offload": {"variant": "dedupe"}}}
+    script = [{"tool_use": {"name": "Bash", "input": {"command": "python fail.py", "description": "run"}}},
+              {"text": "done"}]
+    from prism.bench.mock_llm import script_policy
+
+    mock = MockLLM(script_policy(script))
+    ms = mock.serve()
+    start_in_thread(ms)
+    gw = Gateway(store, upstream=f"http://127.0.0.1:{ms.server_port}")
+    gs = gw.serve(port=0)
+    start_in_thread(gs)
+    store.register_run("wrap", config=cfg)
+    cfg_path = tmp_path / "cfg.json"
+    cfg_path.write_text(json.dumps(cfg))
+    env = launch.environment(f"http://127.0.0.1:{gs.server_port}", "wrap", store.path,
+                             str(cfg_path), api_key="sk-test")
+    try:
+        p = subprocess.run(launch.command("run it", "claude-sonnet-4-5", env), cwd=work, env=env,
+                           capture_output=True, text=True, timeout=240, check=False)
+    finally:
+        gs.shutdown()
+        ms.shutdown()
+    assert p.returncode == 0, p.stderr[-2000:]
+    main = [r for r in mock.requests if r.get("tools")]
+    seen = json.dumps(main[1]["messages"][-1])
+    assert "[exit code: 3]" in seen and "prism_expand" in seen and "similar lines" in seen
+    assert store.events("wrap", "transform")[0]["module"] == "m4_offload"

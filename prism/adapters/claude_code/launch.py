@@ -21,7 +21,7 @@ def settings(python: str = sys.executable, hooks: bool = True) -> dict:
         return {}
     entry = [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(python),
                                           "timeout": 60}]}]
-    return {"hooks": {"PreToolUse": entry, "PostToolUse": entry}}
+    return {"hooks": {"PreToolUse": entry, "PostToolUse": entry, "PostToolUseFailure": entry}}
 
 
 def mcp_config(env: dict[str, str], python: str = sys.executable) -> dict:

@@ -34,13 +34,19 @@ class PrismConfig:
     modules: dict[str, dict[str, Any]] = field(default_factory=dict)
     planner: dict[str, Any] = field(default_factory=dict)
     name: str = ""
+    # Harness-specific adapter options, e.g. {"claude_code": {"wrap_bash": "auto"}}.
+    adapters: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> PrismConfig:
         top = d.get("prism", {})
         mods = {k: dict(v) for k, v in d.get("modules", {}).items()}
         return cls(db=top.get("db", DEFAULT_DB), modules=mods, planner=dict(d.get("planner", {})),
-                   name=top.get("name", ""))
+                   name=top.get("name", ""),
+                   adapters={k: dict(v) for k, v in d.get("adapters", {}).items()})
+
+    def adapter_option(self, adapter: str, key: str, default: Any = None) -> Any:
+        return self.adapters.get(adapter, {}).get(key, default)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> PrismConfig:
@@ -60,7 +66,7 @@ class PrismConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {"prism": {"db": self.db, "name": self.name}, "modules": self.modules,
-                "planner": self.planner}
+                "planner": self.planner, "adapters": self.adapters}
 
     def dumps(self) -> str:
         return json.dumps(self.to_dict(), sort_keys=True)
