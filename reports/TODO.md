@@ -1,0 +1,93 @@
+# Prism: Project TODO
+
+Status of every work item against the plan ([docs/prism-project-plan.md](../docs/prism-project-plan.md)) and the course milestones. Findings F1–F17 are in [checkpoints/](checkpoints/) and [results/](results/).
+
+Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)** marks a course-spec deliverable.
+
+## Milestones
+
+| Milestone | Date | Status |
+|---|---|---|
+| Proposal | Sep 30 – Oct 2 | done |
+| **Checkpoint lightning talk** | Oct 26 – 30 | slides not started |
+| **Final presentation + report** | Nov 23 – Dec 9 | not started |
+| Paper presentation (course) | Weeks 9–14 | check date |
+
+## 1. Library and architecture
+
+- [x] Core: module interface with declared capabilities, registry, runtime chaining, refusal + logging of unsupported modules
+- [x] Shared SQLite store: runs, artifacts, events, requests, result cache, residency ledger
+- [x] Gateway (Layer A): reverse proxy with SSE relay, per-run routing, request-layer modules, cost telemetry with 5m/1h cache-write split, worker-call tagging
+- [x] Pricing table: model-specific cache-read rates, 1h-TTL writes, Haiku 5.5 tiered pricing
+- [x] `prism_expand` recovery tool (MCP server); recovery debt accounting (expands, re-reads, native re-reads)
+- [x] **(spec)** Claude Code adapter: hooks + MCP + exit-code wrapper for failed commands
+- [x] **(spec)** Pi adapter: TypeScript extension + Python bridge running the same modules
+- [x] **(spec)** Same optimization through both adapters: byte-identical model-visible output (e2e test)
+- [x] **(spec)** "Add a new optimization" example: 39-line plugin module + [walkthrough](../docs/adding-a-module.md) + config loading
+- [x] Capability matrix (`prism capabilities`)
+- [x] Live runs on the claude.ai subscription login (no API key); Pi stays offline (subscription OAuth is Claude Code-only)
+- [ ] Third harness, proxy-only, as a portability demo (plan §9, Nov)
+- [ ] M1a on Pi: bridge MCP servers into `pi.registerTool` (optional; low priority after F12)
+- [ ] Split Claude Code subagent traffic from main-agent traffic in telemetry (F16)
+
+## 2. Modules (baseline vs. Prism variant)
+
+- [x] M1a cache-stable tool router (+ many-tool MCP suite)
+- [x] M1b PD-Out tiered disclosure (tiers 0/1/2)
+- [x] M2 masking: 75%/50% trigger, recency vs. relevance (BM25), mask-run logging for break-even analysis
+- [x] M3 delegation: `lines` vs. `task_class`; worker via API key or `claude -p` (subscription)
+- [x] M4 offload: truncate / dedupe / Headroom backend
+- [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
+- [ ] **Planner v1 (C7)**: §6.3 cost model. Inputs from the pilot:
+  - skip M1a when the harness has native tool search (F12)
+  - prefix-first (F13)
+  - read the cache TTL from usage (F10)
+  - measured expand probabilities
+- [ ] Planner baselines: naive stack vs. Planner vs. best single module (§6.4)
+
+## 3. PrismBench
+
+- [x] Runner: deterministic task state, run registry, per-run config, results.jsonl
+- [x] Offline mock upstream with prefix-cache emulation (pipeline checks only; tool search modeled wrongly, F12)
+- [x] Metrics: cost, tokens by category, cache hit, peak context, latency, local savings, `transform_saved_vs_native`, recovery debt, worker cost, hook overhead, max request gap
+- [x] Report: per-cell summary, paired Δ vs. C0, bootstrap CIs; drops aborted and stalled runs
+- [x] Tasks: `log_triage`, `data_analysis`, `repo_qa`, `bug_fix`, `many_tool`
+- [x] Validity fixes: `log_triage` second plausible cause; stalled-run detection (F17)
+- [x] Usage-limit stop + `--resume`
+- [ ] **Unattended recovery:** wait out usage limits automatically, retry transient API errors, re-run stalled/interrupted runs, plan file so a resume re-runs the same matrix, single-runner lock
+- [ ] **Large-output tasks** (F11/F14): failures, long documents and diffs the agent can't avoid reading
+- [~] Bug fix on real SWE-bench Verified instance(s) (plan §7.1): synthetic `bug_fix` used so far
+- [ ] **Full matrix** (Nov): ≥5 reps per cell (F15). Claude Code on the subscription; Pi only if an API key is added
+- [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
+- [ ] Reference runs: Headroom `wrap`, RTK, context-mode (plan §7.2)
+- [ ] Reported-vs-real gap for those tools (RQ1)
+
+## 4. Experiments done
+
+- [x] Offline dry runs: Claude Code (28 runs), Pi (20 runs), M1a probe
+- [x] Live calibration run (F10, F11)
+- [x] Live pilot: 27 runs, 22/22 valid succeeded, $4.41 API-equivalent (F12–F17)
+
+## 5. Research questions (plan §8)
+
+- [ ] RQ1: local savings claims vs. end-to-end accounting (needs the full matrix + reference runs)
+- [ ] RQ2: tiered PD-Out vs. flat compression at equal success (needs large-output tasks)
+- [~] RQ3: when do masking / tool disclosure cost more in cache than they save. Pilot answered the tool-disclosure part (F12); masking needs long-context tasks to trigger M2
+- [ ] RQ4: Planner vs. naive stack; conflicting pairs
+- [~] RQ5: adapter-only (Claude Code) vs. full loop access (Pi). Mechanism shown offline (F9); a live comparison needs Pi on an API key
+
+## 6. Deliverables and writing
+
+- [x] Checkpoint write-ups: [foundation](checkpoints/2026-10-13-foundation.md), [second harness](checkpoints/2026-10-13-second-harness.md)
+- [x] Results pages: dry runs, M1a probe, calibration, pilot
+- [ ] **Checkpoint talk slides** (Oct 26–30): architecture, F1–F17, pilot numbers, plan for November
+- [ ] Live dashboard: baseline vs. Planner side by side with running $, cache hit, debt (plan §10)
+- [ ] Final report
+- [ ] Final presentation + live demo
+- [ ] Results dataset release (configs + results.jsonl + task digests)
+
+## 7. Housekeeping
+
+- [x] Pi moved out of the OneDrive-synced repo (`%LOCALAPPDATA%\prism\pi`)
+- [ ] Optionally move `.venv/` out of OneDrive too
+- [ ] Pin versions for the full matrix (Claude Code 2.1.274, Sonnet 4.6) and record them in the results page
