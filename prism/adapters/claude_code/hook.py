@@ -1,12 +1,13 @@
-"""Claude Code adapter: PreToolUse / PostToolUse command hook.
+"""Claude Code adapter: PreToolUse / PostToolUse / PostToolUseFailure command hook.
 
 Claude Code runs ``python -m prism.adapters.claude_code.hook`` for every tool event, passing the
 event as JSON on stdin. The adapter translates it to Prism types, runs the tool-layer modules, and
 translates the decision back:
 
-  PreToolUse   SHORT_CIRCUIT -> permissionDecision "deny" + reason (the cached answer)
-               REWRITE_ARGS  -> updatedInput
-  PostToolUse  new text      -> updatedToolOutput in the tool's native output schema
+  PreToolUse          SHORT_CIRCUIT -> permissionDecision "deny" + reason (the cached answer)
+                      REWRITE_ARGS  -> updatedInput
+  PostToolUse         new text      -> updatedToolOutput in the tool's native output schema
+  PostToolUseFailure  logged only: Claude Code lets this event add context, never replace the error
 
 Built-in tool output shapes (observed on Claude Code 2.1.274):
   Bash  {stdout, stderr, interrupted, isImage, noOutputExpected[, persistedOutputPath,
@@ -23,6 +24,11 @@ full output from ``persistedOutputPath``, and drops the persisted fields when it
 Claude Code keeps rendering its own preview). Later reads of a tool-results file are the native
 mechanism's recovery debt and are logged as ``native_expand``.
 
+Failed Bash commands: a non-zero exit (failing tests, grep without matches) is a tool *failure*,
+whose output no hook can replace. When tool-output modules are active (``wrap_bash = "auto"``),
+the adapter appends an exit-code echo to Bash commands so the shell succeeds, PostToolUse fires,
+and the model still sees ``[exit code: N]``, which is kept outside of what modules may compress.
+
 The hook never fails the agent: any error is logged and the event passes through unchanged.
 """
 
@@ -36,14 +42,35 @@ import time
 from pathlib import Path
 from typing import Any
 
-PERSISTED_KEYS = ("persistedOutputPath", "persistedOutputSize")
-_NATIVE_RESULTS_RE = re.compile(r"[\\/]tool-results[\\/]")
-
 from prism.adapters.base import CLAUDE_CODE
 from prism.core.runtime import Runtime
 from prism.core.session import Session
 from prism.core.text import estimate_tokens
 from prism.core.types import DecisionKind, ToolCall, ToolResult, classify_tool
+
+PERSISTED_KEYS = ("persistedOutputPath", "persistedOutputSize")
+_NATIVE_RESULTS_RE = re.compile(r"[\\/]tool-results[\\/]")
+WRAP_SUFFIX = '\n__prism_rc=$?; echo "[exit code: $__prism_rc]"'
+_EXIT_LINE_RE = re.compile(r"\n?\[exit code: (-?\d+)\]\s*$")
+
+
+def wrap(cmd: str) -> str:
+    return cmd if cmd.endswith(WRAP_SUFFIX) else cmd + WRAP_SUFFIX
+
+
+def unwrap(cmd: str) -> str:
+    return cmd.removesuffix(WRAP_SUFFIX)
+
+
+def split_exit_line(text: str) -> tuple[str, str]:
+    """Separate the wrapper's trailing ``[exit code: N]`` line from the command output."""
+    m = _EXIT_LINE_RE.search(text)
+    return (text[: m.start()], f"[exit code: {m.group(1)}]") if m else (text, "")
+
+
+def wrap_enabled(rt: Runtime) -> bool:
+    opt = rt.session.config.adapter_option(CLAUDE_CODE.name, "wrap_bash", "auto")
+    return bool(rt.modules) if opt == "auto" else bool(opt)
 
 
 def to_text(tool: str, resp: Any) -> str | None:
@@ -89,44 +116,61 @@ def from_text(tool: str, resp: Any, text: str) -> Any:
     return out
 
 
+def _pre(rt: Runtime, call: ToolCall) -> dict[str, Any] | None:
+    s = rt.session
+    s.log("tool_call", "", tool=call.tool, call_id=call.call_id, tool_kind=call.kind)
+    if any(isinstance(v, str) and _NATIVE_RESULTS_RE.search(v) for v in call.args.values()):
+        s.log("native_expand", "native_persist", tool=call.tool, call_id=call.call_id)
+    d = rt.on_tool_call(call)
+    if d is not None and d.kind == DecisionKind.SHORT_CIRCUIT:
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                       "permissionDecision": "deny",
+                                       "permissionDecisionReason": d.result_text}}
+    args = d.args if d is not None and d.kind == DecisionKind.REWRITE_ARGS else None
+    if call.tool == "Bash" and wrap_enabled(rt) and not call.args.get("run_in_background"):
+        args = dict(args or call.args)
+        args["command"] = wrap(str(args.get("command", "")))
+    if args is None:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": args}}
+
+
+def _post(rt: Runtime, call: ToolCall, resp: Any) -> dict[str, Any] | None:
+    s = rt.session
+    text = to_text(call.tool, resp)
+    persisted = isinstance(resp, dict) and bool(resp.get("persistedOutputPath"))
+    s.log("tool_result", "", tool=call.tool, call_id=call.call_id, tool_kind=call.kind,
+          tokens=estimate_tokens(text) if text is not None else None, native_persisted=persisted)
+    if text is None:
+        return None
+    body, exit_line = split_exit_line(text) if call.tool == "Bash" else (text, "")
+    out = rt.on_tool_result(ToolResult(call, body, raw=resp))
+    if out is None or out.text == body:
+        return None  # untouched: Claude Code shows its own rendering (incl. native preview)
+    new_text = out.text + ("\n" + exit_line if exit_line else "")
+    return {"hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                   "updatedToolOutput": from_text(call.tool, resp, new_text)}}
+
+
 def handle(payload: dict[str, Any], session: Session | None = None) -> dict[str, Any] | None:
     event = payload.get("hook_event_name")
     tool = payload.get("tool_name", "")
     s = session or Session.from_env(harness=CLAUDE_CODE.name, workspace=payload.get("cwd"),
                                     transcript_path=payload.get("transcript_path"))
     rt = Runtime.build(s, CLAUDE_CODE.capabilities, layer="tool")
-    call = ToolCall(tool, payload.get("tool_input") or {}, payload.get("tool_use_id", ""),
-                    classify_tool(tool))
+    args = dict(payload.get("tool_input") or {})
+    if tool == "Bash" and isinstance(args.get("command"), str):
+        args["command"] = unwrap(args["command"])  # modules see the agent's own command
+    call = ToolCall(tool, args, payload.get("tool_use_id", ""), classify_tool(tool))
 
     if event == "PreToolUse":
-        s.log("tool_call", "", tool=tool, call_id=call.call_id, tool_kind=call.kind)
-        if any(isinstance(v, str) and _NATIVE_RESULTS_RE.search(v) for v in call.args.values()):
-            s.log("native_expand", "native_persist", tool=tool, call_id=call.call_id)
-        d = rt.on_tool_call(call)
-        if d is None:
-            return None
-        if d.kind == DecisionKind.SHORT_CIRCUIT:
-            return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                           "permissionDecision": "deny",
-                                           "permissionDecisionReason": d.result_text}}
-        if d.kind == DecisionKind.REWRITE_ARGS:
-            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": d.args}}
-        return None
-
+        return _pre(rt, call)
     if event == "PostToolUse":
-        resp = payload.get("tool_response")
-        text = to_text(tool, resp)
-        persisted = isinstance(resp, dict) and bool(resp.get("persistedOutputPath"))
+        return _post(rt, call, payload.get("tool_response"))
+    if event == "PostToolUseFailure":
+        err = str(payload.get("error", ""))
         s.log("tool_result", "", tool=tool, call_id=call.call_id, tool_kind=call.kind,
-              tokens=estimate_tokens(text) if text is not None else None,
-              native_persisted=persisted)
-        if text is None:
-            return None
-        out = rt.on_tool_result(ToolResult(call, text, raw=resp))
-        if out is None or out.text == text:
-            return None
-        return {"hookSpecificOutput": {"hookEventName": "PostToolUse",
-                                       "updatedToolOutput": from_text(tool, resp, out.text)}}
+              tokens=estimate_tokens(err), failed=True, rewritable=False)
     return None
 
 
