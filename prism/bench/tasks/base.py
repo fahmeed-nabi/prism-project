@@ -24,7 +24,7 @@ class Task:
     starts from byte-identical state (paired design)."""
 
     id: str = ""
-    kind: str = ""  # tags the workload: log | data | repo_qa | bugfix
+    kind: str = ""  # tags the workload: log | data | repo_qa | bugfix | doc | diff
     seed: int = 1234
 
     @property
@@ -59,10 +59,11 @@ class Task:
 
 
 def state_digest(root: Path) -> str:
-    """Content hash of a task's initial workspace (recorded per run for reproducibility)."""
+    """Content hash of a task's initial workspace (recorded per run for reproducibility).
+    ``.git`` is skipped (its index holds timestamps); a repo's state is its committed content."""
     h = hashlib.sha256()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames.sort()
+        dirnames[:] = sorted(d for d in dirnames if d != ".git")
         for name in sorted(filenames):
             p = Path(dirpath, name)
             h.update(p.relative_to(root).as_posix().encode() + b"\0")

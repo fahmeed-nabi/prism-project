@@ -52,6 +52,77 @@ def test_log_triage_has_one_plausible_cause(tmp_path):
                     near.append(_re.search(r"d-[0-9a-f]{6}", line).group())
     assert near == [t.key]
 
+
+def test_suite_fix_needs_all_three_fixes(tmp_path):
+    from prism.bench.tasks.suite_fix import SuiteFix, run_tests
+
+    t = SuiteFix()
+    t.setup(tmp_path)
+    first = run_tests(tmp_path)
+    assert first.returncode != 0 and len(first.stderr) > 100_000  # a large, unavoidable report
+    fixes = [("units.py", "KG_PER_UNIT[dst] / KG_PER_UNIT[src]", "KG_PER_UNIT[src] / KG_PER_UNIT[dst]"),
+             ("dates.py", ("    if day <= 12:  # ambiguous: assume the US order\n"
+              "        day, month = month, day\n"), ""),
+             ("skus.py", "ch.isalpha()", "ch.isalnum()")]
+    for i, (f, old, new) in enumerate(fixes):
+        p = tmp_path / "intake" / f
+        p.write_text(p.read_text().replace(old, new))
+        assert t.check(tmp_path, "").success == (i == len(fixes) - 1)
+    (tmp_path / "tests" / "test_intake.py").write_text("")
+    assert not t.check(tmp_path, "").success  # emptied tests do not count
+
+
+def test_doc_qa_answer_and_checker(tmp_path):
+    from prism.bench.tasks.doc_qa import DocQA
+
+    t = DocQA()
+    t.setup(tmp_path)
+    text = (tmp_path / "handbook" / "tariff-handbook.md").read_text()
+    assert len(text) > 120_000 and "| Orbital Freight | AC-48213 | GL7M |" in text
+    assert sum("Orbital Freight" in line for line in text.splitlines()) == 1
+    exp = t.expected()
+    (tmp_path / ANSWER_FILE).write_text(f"{exp:,.2f}")
+    assert t.check(tmp_path, "").success
+    # the tempting mistakes: Gold rate (ignoring the migration rule), no discount, no surcharge
+    w = t._world()
+    for wrong in (1240 * w["ground"]["Gold"]["F"] * 0.93 * 1.18, 1240 * w["ground"]["Silver"]["F"] * 1.18,
+                  1240 * w["ground"]["Silver"]["F"] * 0.93):
+        (tmp_path / ANSWER_FILE).write_text(f"{wrong:.2f}")
+        assert not t.check(tmp_path, "").success
+
+
+def test_diff_review_has_exactly_one_behavior_change(tmp_path):
+    import itertools
+    import subprocess
+
+    from prism.bench.tasks.diff_review import DiffReview
+
+    t = DiffReview()
+    t.setup(tmp_path)
+
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+
+    assert len(git("show", "HEAD")) > 80_000
+
+    def load(rev):
+        out = {}
+        for f in git("ls-tree", "-r", "--name-only", rev).split():
+            if not f.endswith("__init__.py"):
+                ns = {}
+                exec(git("show", f"{rev}:{f}"), ns)  # noqa: S102 - generated task code
+                out.update({(f, k): v for k, v in ns.items() if callable(v) and not k.startswith("_")})
+        return out
+
+    old, new = load("HEAD~1"), load("HEAD")
+    changed = {key for key in old for lim, k, r in itertools.product([10, 100], [0.25, 0.5, 0.75, 1.5, 2], [0.5, 2.0])
+               for am in (lim * (1 + k), lim * k, lim, 3 * lim) if old[key](am, lim, r) != new[key](am, lim, r)}
+    assert changed == {t.target}
+    (tmp_path / ANSWER_FILE).write_text(":".join(t.target))
+    assert t.check(tmp_path, "").success
+    (tmp_path / ANSWER_FILE).write_text(f"{t.target[0]}:some_other_function")
+    assert not t.check(tmp_path, "").success
+
 def test_data_analysis_checker(tmp_path):
     t = TASKS["data_analysis"]()
     t.setup(tmp_path)
