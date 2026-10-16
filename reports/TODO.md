@@ -54,10 +54,16 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] Tasks: `log_triage`, `data_analysis`, `repo_qa`, `bug_fix`, `many_tool`
 - [x] Validity fixes: `log_triage` second plausible cause; stalled-run detection (F17)
 - [x] Usage-limit stop + `--resume`
-- [ ] **Unattended recovery:** wait out usage limits automatically, retry transient API errors, re-run stalled/interrupted runs, plan file so a resume re-runs the same matrix, single-runner lock
-- [ ] **Large-output tasks** (F11/F14): failures, long documents and diffs the agent can't avoid reading
+- [x] **Unattended recovery** (`prism/bench/recovery.py`), verified by unit tests and a hard-kill + resume test:
+  - waits out usage limits using the API's rate-limit headers, and paces before a run near the limit
+  - stops cleanly at the weekly limit
+  - retries transient API errors, harness crashes and stalled runs
+  - saves `plan.json` with the results so a resume re-runs the same matrix; torn results lines are tolerated; one runner per out dir (lock)
+- [x] **Large-output tasks** (F11/F14): `suite_fix` (~200KB test report), `doc_qa` (143KB handbook), `diff_review` (3,500-line refactor diff)
+- [x] Full-matrix plan: [plans/full-matrix-cc.json](../plans/full-matrix-cc.json), 210 runs
 - [~] Bug fix on real SWE-bench Verified instance(s) (plan §7.1): synthetic `bug_fix` used so far
-- [ ] **Full matrix** (Nov): ≥5 reps per cell (F15). Claude Code on the subscription; Pi only if an API key is added
+- [~] **Full matrix**, ≥5 reps per cell (F15): started 2026-10-16 into `runs/full-cc` on Claude Code with the subscription. Pacing: pause at 80% of the 5-hour window, stop at 80% weekly. Pi only if an API key is added
+- [ ] Masking (C2) runs on long-context tasks (live contexts peak at ~40–50K, below M2's 75K trigger)
 - [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
 - [ ] Reference runs: Headroom `wrap`, RTK, context-mode (plan §7.2)
 - [ ] Reported-vs-real gap for those tools (RQ1)
