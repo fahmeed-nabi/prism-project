@@ -87,7 +87,8 @@ def _bench_run(args: argparse.Namespace) -> int:
               "costs are reported at API list prices", flush=True)
     out = args.out or f"runs/bench-{time.strftime('%Y%m%d-%H%M%S')}{'-mock' if args.mock else ''}"
     bench = Bench(out, mock=args.mock, api_key=api_key, max_turns=args.max_turns)
-    policy = RecoveryPolicy(wait_on_limit=not args.no_wait, max_utilization=args.max_utilization)
+    policy = RecoveryPolicy(wait_on_limit=not args.no_wait, max_utilization=args.max_utilization,
+                            max_utilization_7d=args.max_weekly_utilization)
     bench.execute(plan, resume=args.resume, policy=policy)
     print(f"results: {out}/results.jsonl")
     return 0
@@ -147,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="stop at a usage limit instead of sleeping until it resets")
     br.add_argument("--max-utilization", type=float, default=0.9,
                     help="pause before a run once the 5-hour usage window is this full")
+    br.add_argument("--max-weekly-utilization", type=float, default=0.95,
+                    help="stop once the weekly usage window is this full")
     br.set_defaults(fn=_bench_run)
     rp = b.add_parser("report", help="summarize results.jsonl")
     rp.add_argument("results", help="results.jsonl or its directory")
