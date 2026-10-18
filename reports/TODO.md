@@ -38,7 +38,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] M3 delegation: `lines` vs. `task_class`; worker via API key or `claude -p` (subscription)
 - [x] M4 offload: truncate / dedupe / Headroom backend
 - [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
-- [ ] **Planner v1 (C7)**: §6.3 cost model. Inputs from the pilot:
+- [ ] **Planner v1 (C7)**: §6.3 cost model + the routing rules from the full matrix (results page, "What this means for the Planner"). Inputs from the pilot:
   - skip M1a when the harness has native tool search (F12)
   - prefix-first (F13)
   - read the cache TTL from usage (F10)
@@ -62,7 +62,10 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] **Large-output tasks** (F11/F14): `suite_fix` (~200KB test report), `doc_qa` (143KB handbook), `diff_review` (3,500-line refactor diff)
 - [x] Full-matrix plan: [plans/full-matrix-cc.json](../plans/full-matrix-cc.json), 210 runs
 - [~] Bug fix on real SWE-bench Verified instance(s) (plan §7.1): synthetic `bug_fix` used so far
-- [~] **Full matrix**, ≥5 reps per cell (F15): started 2026-10-16 into `runs/full-cc` on Claude Code with the subscription. Pacing: pause at 80% of the 5-hour window, stop at 80% weekly. Pi only if an API key is added
+- [x] **Full matrix** on Claude Code: 210 runs, 5 reps, 210/210 succeeded, $53.66 API-equivalent, Oct 16–18 ([results](results/2026-10-18-full-matrix-cc.md), F18–F23). Pi only if an API key is added
+- [x] Keep the machine awake during a matrix (two runs stalled through sleep)
+- [x] Report: paired ratio-of-means deltas with bootstrap CIs
+- [ ] Planner (C7) runs on the same plan, compared against C6 and the best single module
 - [ ] Masking (C2) runs on long-context tasks (live contexts peak at ~40–50K, below M2's 75K trigger)
 - [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
 - [ ] Reference runs: Headroom `wrap`, RTK, context-mode (plan §7.2)
@@ -76,10 +79,10 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 
 ## 5. Research questions (plan §8)
 
-- [ ] RQ1: local savings claims vs. end-to-end accounting (needs the full matrix + reference runs)
-- [ ] RQ2: tiered PD-Out vs. flat compression at equal success (needs large-output tasks)
+- [~] RQ1: local savings claims vs. end-to-end accounting. Prism's own modules answered (F19); the Headroom/RTK/context-mode reference runs remain
+- [~] RQ2: tiered PD-Out vs. flat compression at equal success. PD-Out beats Headroom on data-heavy files and failing tests, loses on prose (F18); the tier ablations remain
 - [~] RQ3: when do masking / tool disclosure cost more in cache than they save. Pilot answered the tool-disclosure part (F12); masking needs long-context tasks to trigger M2
-- [ ] RQ4: Planner vs. naive stack; conflicting pairs
+- [~] RQ4: Planner vs. naive stack; conflicting pairs. Conflict found: M1b preempts M3 on diffs (F20); Planner runs remain
 - [~] RQ5: adapter-only (Claude Code) vs. full loop access (Pi). Mechanism shown offline (F9); a live comparison needs Pi on an API key
 
 ## 6. Deliverables and writing
@@ -96,4 +99,5 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 
 - [x] Pi moved out of the OneDrive-synced repo (`%LOCALAPPDATA%\prism\pi`)
 - [ ] Optionally move `.venv/` out of OneDrive too
-- [ ] Pin versions for the full matrix (Claude Code 2.1.274, Sonnet 4.6) and record them in the results page
+- [x] Versions recorded per run (Claude Code 2.1.274, Sonnet 4.6, prism commit)
+- [ ] Optionally clean up the ~280 per-run Claude Code transcript folders in `~/.claude/projects`

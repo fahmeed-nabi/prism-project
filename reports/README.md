@@ -24,7 +24,7 @@ This directory tracks Prism's progress against the CS 6501 project milestones. I
 | Sep 30 – Oct 2 | Gateway pass-through spike on Claude Code; cache-usage fields; hook versions; state store; telemetry; baseline (C0) runner | **done**. Gateway with SSE relay and cost telemetry; Claude Code spike against an offline mock; C0 runner |
 | Oct 5 – 16 | M1, simplified M2 (with byte-stability tests), M4, M5; Claude Code adapter | **done**. M1a, M1b, M2, M4, M5; Claude Code adapter (hooks + MCP + exit-code wrapper) |
 | Oct 19 – 30 | Pi adapter; M3; pilot (~24 live runs); checkpoint talk | Pi adapter **done**, M3 **done**. **Pilot done**: 27 live runs on the claude.ai Pro login with Sonnet 4.6 (Claude Code only; Pi needs an API key), $4.41 API-equivalent. Talk next |
-| Nov 2 – 20 | Planner v1; full matrix; Headroom/RTK/context-mode reference runs; third-harness proxy demo | pending |
+| Nov 2 – 20 | Planner v1; full matrix; Headroom/RTK/context-mode reference runs; third-harness proxy demo | **Full matrix done early** (Claude Code, 210 runs, Oct 16–18); Planner v1, reference runs, proxy demo pending |
 | Nov 23 – Dec 9 | Analysis; live baseline-vs-Planner demo; report + presentation | pending |
 
 ## Checkpoints
@@ -39,6 +39,7 @@ This directory tracks Prism's progress against the CS 6501 project milestones. I
 - [M1a tool-disclosure probe](results/2026-10-13-m1a-probe-mock.md): eager vs. native tool search vs. router under emulated caching
 - [Live calibration run](results/2026-10-13-calibration-live.md): first live run (Pro login, Sonnet 4.6), pilot sizing, and findings F10 (subscription caching uses the 1-hour TTL) and F11 (live agents avoid huge outputs)
 - [Live pilot](results/2026-10-14-pilot-live.md): 22/22 valid runs succeeded; findings F12–F17. Native tool search beats the router live (revises F6); the first cache write dominates short runs; modules rarely fire; a ±27% noise floor; native subagents and the wrapper's effect on offloading; two validity fixes
+- [Full matrix, Claude Code](results/2026-10-18-full-matrix-cc.md): 210/210 runs succeeded, 5 reps, paired CIs; findings F18–F23. Each module wins on one content type and loses on another (delegation −62%/−57% on docs/diffs, PD-Out −43% on data-heavy files, offload −21% on logs but +24% on docs); local savings claims don't predict cost (RQ1); naive stacking cancels delegation on diffs (RQ4); routing rules for Planner v1
 
 ## Reproducing
 
