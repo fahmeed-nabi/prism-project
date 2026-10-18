@@ -46,16 +46,23 @@ def summarize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for (task, harness, cond), rs in sorted(groups.items()):
         m = [r["metrics"] for r in rs]
-        deltas = [r["metrics"]["cost_usd"] - base_cost[(task, harness, r["rep"])]
+        paired = [(r["metrics"]["cost_usd"], base_cost[(task, harness, r["rep"])])
                   for r in rs if (task, harness, r["rep"]) in base_cost]
-        rel = [d / base_cost[(task, harness, r["rep"])]
-               for d, r in zip(deltas, rs) if base_cost.get((task, harness, r["rep"]))]
+        deltas = [c - b for c, b in paired]
+        base_mean = statistics.fmean(b for _, b in paired) if paired else 0.0
+        # Paired ratio of means: mean(cost - C0) / mean(C0), with a bootstrap CI over the
+        # per-rep deltas. (A mean of per-rep ratios is dominated by the cheapest baseline reps.)
+        ci = bootstrap_ci(deltas)
         rows.append({
             "task": task, "harness": harness, "condition": cond, "n": len(rs),
             "success_rate": statistics.fmean(1.0 if r["success"] else 0.0 for r in rs),
             "cost_usd": statistics.fmean(x["cost_usd"] for x in m),
-            "delta_cost_pct": statistics.fmean(rel) * 100 if rel else None,
-            "delta_cost_ci": bootstrap_ci(deltas),
+            "delta_cost_pct": statistics.fmean(deltas) / base_mean * 100 if base_mean else None,
+            "delta_cost_ci": ci,
+            "delta_cost_ci_pct": (ci[0] / base_mean * 100, ci[1] / base_mean * 100)
+            if ci and base_mean else None,
+            "transforms": statistics.fmean(sum(x["transforms"].values()) for x in m),
+            "saved_vs_native": statistics.fmean(x.get("transform_saved_vs_native", 0) for x in m),
             "cache_hit_rate": statistics.fmean(x["cache_hit_rate"] or 0 for x in m),
             "api_calls": statistics.fmean(x["api_calls"] for x in m),
             "peak_context": statistics.fmean(x["peak_context_tokens"] for x in m),
@@ -69,14 +76,22 @@ def summarize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def markdown(rows: list[dict[str, Any]], title: str = "PrismBench results") -> str:
-    head = ("| task | harness | condition | n | success | cost $ | Δcost vs C0 | cache hit | calls | "
-            "peak ctx | local saved | debt tok | expands | wall s |")
-    out = [f"## {title}", "", head, "|" + "---|" * 14]
+    head = ("| task | harness | condition | n | success | cost $ | Δcost vs C0 [95% CI] | cache hit | "
+            "calls | peak ctx | transforms | local saved | saved vs native | debt tok | expands | "
+            "wall s |")
+    out = [f"## {title}", "", "Δ is the paired ratio of means; **bold** when the CI excludes 0.",
+           "", head, "|" + "---|" * 16]
     for r in rows:
-        d = "—" if r["delta_cost_pct"] is None else f"{r['delta_cost_pct']:+.1f}%"
+        d = "—"
+        if r["delta_cost_pct"] is not None and r["condition"] != BASELINE:
+            ci = r.get("delta_cost_ci_pct")
+            d = f"{r['delta_cost_pct']:+.1f}%" + (f" [{ci[0]:+.0f}, {ci[1]:+.0f}]" if ci else "")
+            if ci and (ci[0] > 0 or ci[1] < 0):
+                d = f"**{d}**"
         out.append(
             f"| {r['task']} | {r['harness']} | {r['condition']} | {r['n']} | "
             f"{r['success_rate']:.0%} | {r['cost_usd']:.4f} | {d} | {r['cache_hit_rate']:.0%} | "
-            f"{r['api_calls']:.1f} | {r['peak_context']:,.0f} | {r['local_saved']:,.0f} | "
+            f"{r['api_calls']:.1f} | {r['peak_context']:,.0f} | {r.get('transforms', 0):.1f} | "
+            f"{r['local_saved']:,.0f} | {r.get('saved_vs_native', 0):,.0f} | "
             f"{r['debt_tokens']:,.0f} | {r['expands']:.1f} | {r['wall_s']:.1f} |")
     return "\n".join(out) + "\n"
