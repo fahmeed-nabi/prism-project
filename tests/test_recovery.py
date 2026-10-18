@@ -167,3 +167,10 @@ def test_torn_results_line_is_rerun(tmp_path):
     attempts.clear()
     bench.execute(Plan.load(bench.out / "plan.json"), resume=True)
     assert attempts == ["C1"]
+
+
+def test_keep_awake_is_reentrant_and_releases():
+    from prism.bench.recovery import keep_awake
+
+    with keep_awake(), keep_awake():
+        pass
