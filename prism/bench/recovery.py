@@ -158,6 +158,24 @@ def runner_lock(out: Path) -> Iterator[None]:
         f.close()
 
 
+@contextmanager
+def keep_awake() -> Iterator[None]:
+    """Ask Windows not to idle-sleep while a matrix runs: two pilot/matrix runs stalled for hours
+    when the machine slept, and a stalled run must be redone. Lid-close or a manual sleep still
+    wins; elsewhere this is a no-op (stall detection still catches it)."""
+    kernel32 = None
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)  # CONTINUOUS | SYSTEM_REQUIRED
+    try:
+        yield
+    finally:
+        if kernel32 is not None:
+            kernel32.SetThreadExecutionState(0x80000000)  # release
+
+
 def sleep_until(seconds: float, why: str, sleep: Callable[[float], None] = time.sleep,
                 now: Callable[[], float] = time.time) -> None:
     until = now() + seconds

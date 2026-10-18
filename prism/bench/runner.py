@@ -38,6 +38,7 @@ from prism.bench.recovery import (
     RecoveryPolicy,
     StopMatrix,
     classify,
+    keep_awake,
     limit_wait,
     runner_lock,
     sleep_until,
@@ -222,7 +223,7 @@ class Bench:
         this invocation; stops early only when it cannot continue unattended."""
         policy = policy or RecoveryPolicy()
         records: list[dict[str, Any]] = []
-        with runner_lock(self.out):
+        with runner_lock(self.out), keep_awake():
             plan.save(self.out / "plan.json")
             done = self.completed() if resume else set()
             todo = [s for s in plan.specs() if s not in done]
