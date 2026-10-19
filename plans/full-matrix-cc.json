@@ -1,5 +1,5 @@
 {
- "note": "Full PrismBench matrix, Claude Code on the claude.ai login, Sonnet 4.6 (2026-10-15). Output-heavy tasks get every single-module condition; efficient-agent controls get C0 vs. the naive stack; many_tool compares tool-surface strategies. C2 masking is excluded: live contexts peak at ~40-50K tokens, below its 75K trigger, so it would replicate C0. Pi needs an API key. The Planner (C7) is added when built. Added 2026-10-18: C7_planner (Planner v1) and C0_recheck (a same-time baseline for it) on every task.",
+ "note": "Full PrismBench matrix, Claude Code on the claude.ai login, Sonnet 4.6 (2026-10-15). Output-heavy tasks get every single-module condition; efficient-agent controls get C0 vs. the naive stack; many_tool compares tool-surface strategies. C2 masking is excluded: live contexts peak at ~40-50K tokens, below its 75K trigger, so it would replicate C0. Pi needs an API key. The Planner (C7) is added when built. Added 2026-10-18: C7_planner (Planner v1) and C0_recheck (a same-time baseline for it) on every task. Added 2026-10-19: C8_planner_v2 and C0_recheck2 (its same-time baseline) on every task; three new tasks (lock_leak, sla_credit, api_changes, a second task per content class) with the single-module conditions, the naive stack and both Planners. The Planners' priors never saw the new tasks: their runs there are out of sample.",
  "model": "claude-sonnet-4-6",
  "reps": 5,
  "harnesses": [
@@ -17,7 +17,9 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -31,7 +33,9 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -45,7 +49,9 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -59,7 +65,9 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -73,7 +81,9 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -83,7 +93,9 @@
     "N_cc_toolsearch",
     "C1a_router",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -92,7 +104,9 @@
     "C0_baseline",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
    ]
   },
   {
@@ -101,7 +115,45 @@
     "C0_baseline",
     "C6_stack",
     "C0_recheck",
-    "C7_planner"
+    "C7_planner",
+    "C0_recheck2",
+    "C8_planner_v2"
+   ]
+  },
+  {
+   "task": "lock_leak",
+   "conditions": [
+    "C0_baseline",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C6_stack",
+    "C7_planner",
+    "C8_planner_v2"
+   ]
+  },
+  {
+   "task": "sla_credit",
+   "conditions": [
+    "C0_baseline",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C6_stack",
+    "C7_planner",
+    "C8_planner_v2"
+   ]
+  },
+  {
+   "task": "api_changes",
+   "conditions": [
+    "C0_baseline",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C6_stack",
+    "C7_planner",
+    "C8_planner_v2"
    ]
   }
  ]

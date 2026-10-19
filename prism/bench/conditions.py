@@ -43,6 +43,7 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The unmodified harness again, run alongside a later condition: measures drift since the
     # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
     "C0_recheck": {},
+    "C0_recheck2": {},  # the same, alongside C8 (a week after C0_recheck)
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
