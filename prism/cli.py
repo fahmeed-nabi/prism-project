@@ -111,13 +111,16 @@ def _bench_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def _planner_calibrate(args: argparse.Namespace) -> int:
+def _store_paths(runs: list[str]) -> list:
     from pathlib import Path
 
+    return [Path(r) / "prism.sqlite" if Path(r).is_dir() else Path(r) for r in runs]
+
+
+def _planner_calibrate(args: argparse.Namespace) -> int:
     from prism.planner.priors import DEFAULT_PATH, calibrate
 
-    stores = [Path(r) / "prism.sqlite" if Path(r).is_dir() else Path(r) for r in args.runs]
-    priors = calibrate(stores)
+    priors = calibrate(_store_paths(args.runs))
     out = args.out or DEFAULT_PATH
     priors.save(out)
     for module, by in sorted(priors.options.items()):
@@ -129,6 +132,25 @@ def _planner_calibrate(args: argparse.Namespace) -> int:
               f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
     print(f"worker ${priors.worker_usd_per_token * 1e6:.3f}/MTok, {priors.worker_seconds}s per call; "
           f"{priors.remaining_calls} main calls remain after a tool result\nwrote {out}")
+    return 0
+
+
+def _planner_replay(args: argparse.Namespace) -> int:
+    from prism.planner.planner import Planner
+    from prism.planner.priors import Priors
+    from prism.planner.replay import compare, decisions, leave_one_task_out, markdown
+
+    decs = [d for p in _store_paths(args.runs) for d in decisions(p, args.condition)]
+    kw = {"readback": args.readback, "tie_margin": args.tie_margin, "pessimism": args.pessimism}
+    if args.loto:
+        result = leave_one_task_out(decs, _store_paths(args.calibrate_from or args.runs), **kw)
+        title = "Leave-one-task-out priors"
+    else:
+        planner = Planner(Priors.load(args.priors), **kw)
+        result = compare(decs, lambda _task: planner)
+        title = f"Priors {planner.priors.source}"
+    print(markdown(result, f"{title} (readback={args.readback}, tie_margin={args.tie_margin}, "
+                           f"pessimism={args.pessimism})"))
     return 0
 
 
@@ -177,11 +199,23 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--max-weekly-utilization", type=float, default=0.95,
                     help="stop once the weekly usage window is this full")
     br.set_defaults(fn=_bench_run)
-    pl = sub.add_parser("planner", help="Planner v1").add_subparsers(dest="planner_cmd", required=True)
+    pl = sub.add_parser("planner", help="the Planner").add_subparsers(dest="planner_cmd", required=True)
     pc = pl.add_parser("calibrate", help="measure the cost model's priors from bench runs")
     pc.add_argument("runs", nargs="+", help="bench out dirs (or prism.sqlite files)")
     pc.add_argument("--out", help="priors JSON (default: the package's priors_default.json)")
     pc.set_defaults(fn=_planner_calibrate)
+    pr = pl.add_parser("replay", help="price logged Planner decisions again under other priors")
+    pr.add_argument("runs", nargs="+", help="bench out dirs (or prism.sqlite files) with plan events")
+    pr.add_argument("--condition", default="", help="only runs of this condition, e.g. C7_planner")
+    pr.add_argument("--priors", help="priors JSON (default: the package's priors_default.json)")
+    pr.add_argument("--loto", action="store_true",
+                    help="leave-one-task-out: priors for each task calibrated without its runs")
+    pr.add_argument("--calibrate-from", nargs="+", help="stores for --loto (default: the runs)")
+    pr.add_argument("--readback", action="store_true", help="v2: price read-backs as their own class")
+    pr.add_argument("--tie-margin", type=float, default=0.0, help="v2: margin a module must beat leave by")
+    pr.add_argument("--pessimism", type=float, default=0.0,
+                    help="v2: z of the upper bound on p_expand; unmeasured classes read back in full")
+    pr.set_defaults(fn=_planner_replay)
     rp = b.add_parser("report", help="summarize results.jsonl")
     rp.add_argument("results", help="results.jsonl or its directory")
     rp.add_argument("--out", help="write markdown here")

@@ -9,6 +9,11 @@ plus, for outputs the harness persisted natively and Prism left alone, how often
 the agent read the full output back, the worker model's cost per input token (M3), and the
 mean number of main-model calls still to come after a tool result (the horizon over which kept
 tokens are re-read from cache).
+
+A rewrite of an output that read back a persisted file (a ``native_expand`` call) is counted
+under the content class ``readback`` instead of its own class (the Planner's v2 option); before
+v2 such read-backs counted as docs, since Claude Code persists outputs as ``.txt`` files.
+``exclude`` leaves runs out by run id, e.g. a task's runs for out-of-sample priors.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from __future__ import annotations
 import json
 import statistics
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -44,9 +50,15 @@ class Priors:
     remaining_calls: float = 3.0
     source: str = "defaults"
 
-    def get(self, module: str, cls: str) -> Prior:
+    def get(self, module: str, cls: str, strict: bool = False) -> Prior:
+        """The prior for ``module`` on ``cls``; else the module's average over all classes, or
+        (``strict``) an unmeasured prior (n = 0) that carries only that average's ratio."""
         by_cls = self.options.get(module, {})
-        return by_cls.get(cls) or by_cls.get("*") or Prior()
+        if cls in by_cls:
+            return by_cls[cls]
+        avg = by_cls.get("*") or Prior()
+        return Prior(ratio=avg.ratio, p_expand=1.0, expand_tokens=0.0, expand_calls=0.0,
+                     n=0) if strict else avg
 
     def get_native(self, cls: str) -> Prior:
         return self.native.get(cls) or self.native.get("*") or Prior(ratio=1.0, p_expand=0.5)
@@ -56,7 +68,10 @@ class Priors:
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Priors:
+        """From ``path``, or a priors file shipped with the package (a bare file name)."""
         p = Path(path) if path else DEFAULT_PATH
+        if not p.is_file() and (DEFAULT_PATH.parent / p.name).is_file() and p.name == str(path):
+            p = DEFAULT_PATH.parent / p.name
         if not p.is_file():
             return cls()
         d = json.loads(p.read_text(encoding="utf-8"))
@@ -87,7 +102,7 @@ def _summarize(rows: list[dict]) -> Prior:
         n=len(rows))
 
 
-def calibrate(stores: list[str | Path]) -> Priors:
+def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = None) -> Priors:
     """Build priors from every run in the given PrismBench stores (``prism.sqlite``)."""
     by_option: dict[tuple[str, str], list[dict]] = defaultdict(list)
     by_native: dict[str, list[dict]] = defaultdict(list)
@@ -97,6 +112,8 @@ def calibrate(stores: list[str | Path]) -> Priors:
     for path in stores:
         st = Store(Path(path))
         for (run_id,) in st._conn().execute("SELECT run_id FROM runs").fetchall():
+            if exclude is not None and exclude(run_id):
+                continue
             ev = st.events(run_id)
             reqs = [r for r in st.requests(run_id) if r["status"] == 200]
             mains = sorted(r["ts"] for r in reqs if r["role"] == "main")
@@ -116,6 +133,7 @@ def calibrate(stores: list[str | Path]) -> Priors:
                     for ref in e["data"].get("refs", []):
                         calls[ref] += 1
                         debt[ref] += toks
+            readbacks = {e["data"].get("call_id") for e in ev if e["kind"] == "native_expand"}
             for e in ev:
                 if e["kind"] != "transform" or not e["data"].get("tokens_before"):
                     continue
@@ -128,6 +146,8 @@ def calibrate(stores: list[str | Path]) -> Priors:
                     worker_tokens += d["tokens_before"]
                     if d.get("worker_ms"):
                         worker_ms.append(d["worker_ms"])
+                if d.get("call_id") in readbacks:
+                    cls = "readback"
                 by_option[(e["module"], cls)].append({
                     "before": d["tokens_before"], "after": d["tokens_after"],
                     "debt_tokens": debt.get(ref, 0.0), "calls": calls.get(ref, 0)})
