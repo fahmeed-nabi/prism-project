@@ -1,5 +1,5 @@
 {
- "note": "Full PrismBench matrix, Claude Code on the claude.ai login, Sonnet 4.6 (2026-10-15). Output-heavy tasks get every single-module condition; efficient-agent controls get C0 vs. the naive stack; many_tool compares tool-surface strategies. C2 masking is excluded: live contexts peak at ~40-50K tokens, below its 75K trigger, so it would replicate C0. Pi needs an API key. The Planner (C7) is added when built. Added 2026-10-18: C7_planner (Planner v1) and C0_recheck (a same-time baseline for it) on every task. Added 2026-10-19: C8_planner_v2 and C0_recheck2 (its same-time baseline) on every task; three new tasks (lock_leak, sla_credit, api_changes, a second task per content class) with the single-module conditions, the naive stack and both Planners. The Planners' priors never saw the new tasks: their runs there are out of sample.",
+ "note": "Full PrismBench matrix, Claude Code on the claude.ai login, Sonnet 4.6 (2026-10-15). Output-heavy tasks get every single-module condition; efficient-agent controls get C0 vs. the naive stack; many_tool compares tool-surface strategies. C2 masking is excluded: live contexts peak at ~40-50K tokens, below its 75K trigger, so it would replicate C0. Pi needs an API key. The Planner (C7) is added when built. Added 2026-10-18: C7_planner (Planner v1) and C0_recheck (a same-time baseline for it) on every task. Added 2026-10-19: three new tasks (lock_leak, sla_credit, api_changes, a second task per content class) with the single-module conditions, the naive stack and both Planners. The Planners' priors never saw the new tasks: their runs there are out of sample. C8 on the original tasks is held: the C7 results show the cost model over-charges delegation (C7 trails M3 alone on doc_qa and diff_review), which v2's pessimism would compound; it runs after the model is fixed.",
  "model": "claude-sonnet-4-6",
  "reps": 5,
  "harnesses": [
@@ -17,9 +17,7 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -33,9 +31,7 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -49,9 +45,7 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -65,9 +59,7 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -81,9 +73,7 @@
     "C5_cache",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -93,9 +83,7 @@
     "N_cc_toolsearch",
     "C1a_router",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -104,9 +92,7 @@
     "C0_baseline",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
@@ -115,9 +101,7 @@
     "C0_baseline",
     "C6_stack",
     "C0_recheck",
-    "C7_planner",
-    "C0_recheck2",
-    "C8_planner_v2"
+    "C7_planner"
    ]
   },
   {
