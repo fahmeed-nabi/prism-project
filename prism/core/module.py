@@ -36,7 +36,7 @@ class PrismModule:
     defaults: ClassVar[dict[str, Any]] = {}
 
     def __init__(self, **params: Any):
-        unknown = set(params) - set(self.defaults) - {"enabled", "mode"}
+        unknown = set(params) - set(self.defaults) - {"enabled", "native"}
         if unknown:
             raise ValueError(f"{self.name}: unknown parameters {sorted(unknown)}")
         self.params = {**self.defaults, **params}

@@ -73,7 +73,8 @@ class Gateway:
             if rt is None:
                 info = self.store.run_info(run_id)
                 cfg = PrismConfig.from_dict(info["config"]) if info and info["config"] else self.default_config
-                session = Session(run_id=run_id, store=self.store, config=cfg, harness="gateway")
+                harness = ((info or {}).get("meta") or {}).get("harness") or "gateway"
+                session = Session(run_id=run_id, store=self.store, config=cfg, harness=harness)
                 rt = Runtime.build(session, GATEWAY_CAPABILITIES, layer="request")
                 self._runtimes[run_id] = rt
             return rt

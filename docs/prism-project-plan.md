@@ -221,6 +221,13 @@ In Claude Code and Pi, the agent sees the same 1,100-token summary ending in `pr
 - **If the native feature can't be turned off:** Prism's trigger fires first (e.g., M2's 75% threshold sits below native auto-compaction), and the run is reported as the combination.
 - *Verify during the spike which native features each harness lets you disable, and how.*
 
+**Implemented (Oct 2026):** each module takes `native = "combine" | "defer" | "override"` (default `combine`). `defer` skips the module where the adapter declares an overlapping native feature, and logs `module_deferred`. `override` applies the feature's off switch to the harness process (e.g. `ENABLE_TOOL_SEARCH=false`). Features with no off switch are logged, and the run is reported as the combination. `prism capabilities` lists the declared features. The live matrix found Claude Code's native features to be the deciding factor:
+- native tool search beat Prism's router (−45% vs. −21%), so `defer` is the right policy for M1a there;
+- native large-output offload can't be turned off, and M4 rewrites that replaced its preview were larger than the preview;
+- M3 composed well by acting on the agent's read of the natively offloaded file.
+
+See [results/2026-10-18-full-matrix-cc.md](../reports/results/2026-10-18-full-matrix-cc.md) (F12, F19–F22).
+
 ### 5.6 Repository layout
 
 ```
