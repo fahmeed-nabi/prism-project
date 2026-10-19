@@ -38,12 +38,9 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] M3 delegation: `lines` vs. `task_class`; worker via API key or `claude -p` (subscription)
 - [x] M4 offload: truncate / dedupe / Headroom backend
 - [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
-- [ ] **Planner v1 (C7)**: §6.3 cost model + the routing rules from the full matrix (results page, "What this means for the Planner"). Inputs from the pilot:
-  - skip M1a when the harness has native tool search (F12)
-  - prefix-first (F13)
-  - read the cache TTL from usage (F10)
-  - measured expand probabilities
-- [ ] Planner baselines: naive stack vs. Planner vs. best single module (§6.4)
+- [x] **Planner v1 (C7)** (`prism/planner/`): §6.3 myopic cost model (keep tokens + action cost + expected recovery debt), priors per (module, content class) measured from 237 live runs (`prism planner calibrate`), prices and cache TTL from the run's telemetry, native-aware "leave" (reproduces the matrix routing rules), native tool search on MCP tasks. Every decision logged as a `plan` event
+- [ ] Planner analysis: Planner vs. naive stack vs. best single module (§6.4), and decision audit from `plan` events
+- [ ] Planner v2 candidates: per-class native priors (log tool args), near-tie handling, out-of-sample priors (calibrate on reps 0–2, test on 3–4)
 
 ## 3. PrismBench
 
@@ -65,7 +62,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] **Full matrix** on Claude Code: 210 runs, 5 reps, 210/210 succeeded, $53.66 API-equivalent, Oct 16–18 ([results](results/2026-10-18-full-matrix-cc.md), F18–F23). Pi only if an API key is added
 - [x] Keep the machine awake during a matrix (two runs stalled through sleep)
 - [x] Report: paired ratio-of-means deltas with bootstrap CIs
-- [ ] Planner (C7) runs on the same plan, compared against C6 and the best single module
+- [~] Planner (C7) runs on the same plan, with a same-time C0_recheck baseline: 80 runs started 2026-10-18 into `runs/full-cc`
 - [ ] Masking (C2) runs on long-context tasks (live contexts peak at ~40–50K, below M2's 75K trigger)
 - [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
 - [ ] Reference runs: Headroom `wrap`, RTK, context-mode (plan §7.2)
