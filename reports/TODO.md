@@ -39,7 +39,9 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] M4 offload: truncate / dedupe / Headroom backend
 - [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
 - [x] **Planner v1 (C7)** (`prism/planner/`): §6.3 myopic cost model (keep tokens + action cost + expected recovery debt), priors per (module, content class) measured from 237 live runs (`prism planner calibrate`), prices and cache TTL from the run's telemetry, native-aware "leave" (reproduces the matrix routing rules), native tool search on MCP tasks. Every decision logged as a `plan` event
-- [ ] Planner analysis: Planner vs. naive stack vs. best single module (§6.4), and decision audit from `plan` events
+- [x] **Planner analysis** ([results](results/2026-10-19-planner-v1.md), F24–F28): significant savings on all five output-heavy tasks, but on average a tie with the naive stack (−33% vs. −31%; hindsight best −44%); decision audit of all 44 decisions; LOTO over all of them (v1 16/44, v2 25/44 with every change → leave)
+- [ ] **Fix the debt term (F25)**: leaving an output is never charged for re-reads, so delegation is overcharged (C7 trails M3 alone by 21–26 points on doc_qa and diff_review). Log tool arguments in `tool_call` events; measure leave's re-read rate per class and charge modules only the excess; consider priors calibrated on end-to-end outcomes per (module, class)
+- [ ] Report: a Planner-action column, so cells with no decisions behind them are flagged (F27)
 - [x] **Decision replay** (`prism planner replay`): prices logged decisions again under other priors, including leave-one-task-out (LOTO). v1 holds 19/19 in-sample but only 7/19 out of sample, and 8 of the 12 changes act on borrowed beliefs (e.g. M1b on docs, the worst option on doc_qa): each content class was measured on essentially one task
 - [x] **Planner v2 (C8)**, all options off by default so C7 stays v1:
   - read-backs of persisted outputs priced as their own class, detected the same way in both adapters (fixes M3 delegating the diff read-back on diff_review, which the agent then re-read)
@@ -48,7 +50,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
   - replay: 17/19 in-sample (both changes are M3 on a read-back → leave); 11/19 LOTO with every change → leave (no borrowed-belief actions)
 - [x] A second task per content class, so savings can transfer out of sample (LOTO fell back to leave on log, doc and read-back outputs): `lock_leak` (log), `sla_credit` (doc, three documents), `api_changes` (diff); answers and decoys verified in tests
 - [x] Report: subagent use per cell and deltas among runs without subagents (repo_qa's cost is bimodal on the agent's own choice to spawn one); `--baseline C0_recheck`
-- [ ] Planner v2 week (185 runs, in `plans/full-matrix-cc.json`): C8 + C0_recheck2 on the original tasks; the new tasks with C0, C1, C3, C4, C6, C7, C8. Recalibrate `priors_v2.json` on the original tasks first (all runs incl. C7), so C7/C8 on the new tasks are out of sample
+- [~] New tasks with C0, C1, C3, C4, C6, C7, C8 (105 runs; scheduled 2026-10-19 16:05 into `runs/full-cc`). Both Planners' priors exclude them, so C7/C8 there are out of sample. `priors_v2.json` recalibrated on all 290 earlier runs
+- [ ] C8 + a same-time baseline on the original tasks: held until the F25 fix (replay already predicts more "leave" decisions there)
 - [ ] Planner v2 candidates left: per-class native priors (log tool args)
 
 ## 3. PrismBench
@@ -71,7 +74,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] **Full matrix** on Claude Code: 210 runs, 5 reps, 210/210 succeeded, $53.66 API-equivalent, Oct 16–18 ([results](results/2026-10-18-full-matrix-cc.md), F18–F23). Pi only if an API key is added
 - [x] Keep the machine awake during a matrix (two runs stalled through sleep)
 - [x] Report: paired ratio-of-means deltas with bootstrap CIs
-- [~] Planner (C7) runs on the same plan, with a same-time C0_recheck baseline: 80 runs started 2026-10-18 into `runs/full-cc`
+- [x] Planner (C7) runs with a same-time C0_recheck baseline: 80/80 succeeded, $17.26, Oct 18–19
 - [ ] Masking (C2) runs on long-context tasks (live contexts peak at ~40–50K, below M2's 75K trigger)
 - [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
 - [ ] Reference runs: Headroom `wrap`, RTK, context-mode (plan §7.2)
