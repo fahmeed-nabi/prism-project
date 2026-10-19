@@ -40,7 +40,15 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
 - [x] **Planner v1 (C7)** (`prism/planner/`): §6.3 myopic cost model (keep tokens + action cost + expected recovery debt), priors per (module, content class) measured from 237 live runs (`prism planner calibrate`), prices and cache TTL from the run's telemetry, native-aware "leave" (reproduces the matrix routing rules), native tool search on MCP tasks. Every decision logged as a `plan` event
 - [ ] Planner analysis: Planner vs. naive stack vs. best single module (§6.4), and decision audit from `plan` events
-- [ ] Planner v2 candidates: per-class native priors (log tool args), near-tie handling, out-of-sample priors (calibrate on reps 0–2, test on 3–4)
+- [x] **Decision replay** (`prism planner replay`): prices logged decisions again under other priors, including leave-one-task-out (LOTO). v1 holds 19/19 in-sample but only 7/19 out of sample, and 8 of the 12 changes act on borrowed beliefs (e.g. M1b on docs, the worst option on doc_qa): each content class was measured on essentially one task
+- [x] **Planner v2 (C8)**, all options off by default so C7 stays v1:
+  - read-backs of persisted outputs priced as their own class, detected the same way in both adapters (fixes M3 delegating the diff read-back on diff_review, which the agent then re-read)
+  - `pessimism`: recovery priced at a Wilson upper bound, and unmeasured classes priced as a full read-back, so without evidence the Planner leaves the output alone
+  - `tie_margin` 5%: near-ties stay unchanged
+  - replay: 17/19 in-sample (both changes are M3 on a read-back → leave); 11/19 LOTO with every change → leave (no borrowed-belief actions)
+- [ ] C8 live runs (40), after recalibrating `priors_v2.json` on all runs including C7
+- [ ] A second task per content class (another log, doc and diff task), so savings can transfer out of sample (LOTO currently falls back to leave on log, doc and read-back outputs)
+- [ ] Planner v2 candidates left: per-class native priors (log tool args)
 
 ## 3. PrismBench
 
