@@ -46,8 +46,9 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
   - `pessimism`: recovery priced at a Wilson upper bound, and unmeasured classes priced as a full read-back, so without evidence the Planner leaves the output alone
   - `tie_margin` 5%: near-ties stay unchanged
   - replay: 17/19 in-sample (both changes are M3 on a read-back → leave); 11/19 LOTO with every change → leave (no borrowed-belief actions)
-- [ ] C8 live runs (40), after recalibrating `priors_v2.json` on all runs including C7
-- [ ] A second task per content class (another log, doc and diff task), so savings can transfer out of sample (LOTO currently falls back to leave on log, doc and read-back outputs)
+- [x] A second task per content class, so savings can transfer out of sample (LOTO fell back to leave on log, doc and read-back outputs): `lock_leak` (log), `sla_credit` (doc, three documents), `api_changes` (diff); answers and decoys verified in tests
+- [x] Report: subagent use per cell and deltas among runs without subagents (repo_qa's cost is bimodal on the agent's own choice to spawn one); `--baseline C0_recheck`
+- [ ] Planner v2 week (185 runs, in `plans/full-matrix-cc.json`): C8 + C0_recheck2 on the original tasks; the new tasks with C0, C1, C3, C4, C6, C7, C8. Recalibrate `priors_v2.json` on the original tasks first (all runs incl. C7), so C7/C8 on the new tasks are out of sample
 - [ ] Planner v2 candidates left: per-class native priors (log tool args)
 
 ## 3. PrismBench
