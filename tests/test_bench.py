@@ -183,6 +183,30 @@ def test_metrics_and_report(store):
     assert bootstrap_ci([1.0]) is None
 
 
+def test_report_stratifies_by_subagent_use_and_takes_a_baseline(store, tmp_path):
+    """repo_qa: the agent's own choice to spawn a subagent doubles a run's cost."""
+    import json
+
+    from prism.bench.report import load, markdown
+
+    store.log_event("t.C7.h.r0", "tool_call", "", tool="Agent", call_id="a")
+    store.log_event("t.C7.h.r0", "tool_call", "", tool="Read", call_id="b")
+    assert run_metrics(store, "t.C7.h.r0")["subagents"] == 1
+    runs = [("C0_recheck", 0, 0.10), ("C0_recheck", 1, 0.10), ("C7", 0, 0.22), ("C7", 1, 0.09)]
+    lines = [json.dumps({"run_id": f"t.{c}.h.r{rep}", "task": "t", "harness": "h", "condition": c,
+                         "rep": rep, "success": True, "wall_s": 1, "harness_reported_cost_usd": None,
+                         "metrics": {"cost_usd": cost, "cache_hit_rate": 0.9, "api_calls": 5,
+                                     "peak_context_tokens": 1, "local_tokens_saved": 0,
+                                     "recovery_debt_tokens": 0, "expands": 0, "transforms": {}}})
+             for c, rep, cost in runs]  # written before the metric existed: backfilled from the store
+    (tmp_path / "results.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    rows = {r["condition"]: r for r in summarize(load(tmp_path), baseline="C0_recheck")}
+    assert rows["C7"]["delta_cost_pct"] == pytest.approx(55.0)  # all runs: looks like a regression
+    assert rows["C7"]["subagent_runs"] == 1
+    assert rows["C7"]["delta_no_subagent_pct"] == pytest.approx(-10.0)
+    assert "Δcost vs C0_recheck" in markdown(list(rows.values()))
+
+
 
 def test_savings_vs_native_preview(store):
     """A rewrite of a natively persisted output is credited only against Claude Code's preview."""

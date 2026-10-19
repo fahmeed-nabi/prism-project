@@ -24,9 +24,23 @@ def load(path: str | Path) -> list[dict[str, Any]]:
             continue
     from prism.bench.metrics import MAX_GAP_S
 
+    _backfill_subagents(rows, p.with_name("prism.sqlite"))
     # Aborted runs (usage limit) are re-run; stalled runs (cache expired mid-run) are invalid.
     return [r for r in rows if not r.get("aborted")
             and (r["metrics"].get("max_request_gap_s") or 0) <= MAX_GAP_S]
+
+
+def _backfill_subagents(rows: list[dict[str, Any]], db: Path) -> None:
+    """Results written before the ``subagents`` metric existed: count from the run store."""
+    missing = [r for r in rows if "subagents" not in r.get("metrics", {})]
+    if not missing or not db.is_file():
+        return
+    from prism.bench.metrics import subagent_calls
+    from prism.core.store import Store
+
+    store = Store(db)
+    for r in missing:
+        r["metrics"]["subagents"] = subagent_calls(store.events(r["run_id"], "tool_call"))
 
 
 def bootstrap_ci(xs: list[float], n: int = 2000, alpha: float = 0.05, seed: int = 0) -> tuple[float, float] | None:
@@ -37,12 +51,17 @@ def bootstrap_ci(xs: list[float], n: int = 2000, alpha: float = 0.05, seed: int 
     return means[int(alpha / 2 * n)], means[int((1 - alpha / 2) * n) - 1]
 
 
-def summarize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _no_subagent_cost(rs: list[dict[str, Any]]) -> float | None:
+    xs = [r["metrics"]["cost_usd"] for r in rs if not r["metrics"].get("subagents")]
+    return statistics.fmean(xs) if xs else None
+
+
+def summarize(records: list[dict[str, Any]], baseline: str = BASELINE) -> list[dict[str, Any]]:
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for r in records:
         groups[(r["task"], r["harness"], r["condition"])].append(r)
     base_cost = {(r["task"], r["harness"], r["rep"]): r["metrics"]["cost_usd"]
-                 for r in records if r["condition"] == BASELINE}
+                 for r in records if r["condition"] == baseline}
     rows = []
     for (task, harness, cond), rs in sorted(groups.items()):
         m = [r["metrics"] for r in rs]
@@ -53,8 +72,14 @@ def summarize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Paired ratio of means: mean(cost - C0) / mean(C0), with a bootstrap CI over the
         # per-rep deltas. (A mean of per-rep ratios is dominated by the cheapest baseline reps.)
         ci = bootstrap_ci(deltas)
+        # The same comparison among runs where the agent spawned no subagent (unpaired: the
+        # agent's choice differs between reps), so that choice does not masquerade as an effect.
+        own = _no_subagent_cost(rs)
+        base = _no_subagent_cost(groups.get((task, harness, baseline), []))
         rows.append({
-            "task": task, "harness": harness, "condition": cond, "n": len(rs),
+            "task": task, "harness": harness, "condition": cond, "baseline": baseline, "n": len(rs),
+            "subagent_runs": sum(1 for x in m if x.get("subagents")),
+            "delta_no_subagent_pct": (own / base - 1) * 100 if own is not None and base else None,
             "success_rate": statistics.fmean(1.0 if r["success"] else 0.0 for r in rs),
             "cost_usd": statistics.fmean(x["cost_usd"] for x in m),
             "delta_cost_pct": statistics.fmean(deltas) / base_mean * 100 if base_mean else None,
@@ -76,21 +101,27 @@ def summarize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def markdown(rows: list[dict[str, Any]], title: str = "PrismBench results") -> str:
-    head = ("| task | harness | condition | n | success | cost $ | Δcost vs C0 [95% CI] | cache hit | "
-            "calls | peak ctx | transforms | local saved | saved vs native | debt tok | expands | "
-            "wall s |")
-    out = [f"## {title}", "", "Δ is the paired ratio of means; **bold** when the CI excludes 0.",
-           "", head, "|" + "---|" * 16]
+    baseline = rows[0]["baseline"] if rows else BASELINE
+    head = (f"| task | harness | condition | n | success | cost $ | Δcost vs {baseline} [95% CI] | "
+            "subagent runs | Δ w/o subagents | cache hit | calls | peak ctx | transforms | "
+            "local saved | saved vs native | debt tok | expands | wall s |")
+    out = [f"## {title}", "",
+           ("Δ is the paired ratio of means; **bold** when the CI excludes 0. \"Δ w/o subagents\" "
+            "compares only runs where the agent spawned no subagent (unpaired, no CI)."),
+           "", head, "|" + "---|" * 18]
     for r in rows:
-        d = "—"
-        if r["delta_cost_pct"] is not None and r["condition"] != BASELINE:
+        d = sub = "—"
+        if r.get("delta_no_subagent_pct") is not None and r["condition"] != baseline:
+            sub = f"{r['delta_no_subagent_pct']:+.1f}%"
+        if r["delta_cost_pct"] is not None and r["condition"] != baseline:
             ci = r.get("delta_cost_ci_pct")
             d = f"{r['delta_cost_pct']:+.1f}%" + (f" [{ci[0]:+.0f}, {ci[1]:+.0f}]" if ci else "")
             if ci and (ci[0] > 0 or ci[1] < 0):
                 d = f"**{d}**"
         out.append(
             f"| {r['task']} | {r['harness']} | {r['condition']} | {r['n']} | "
-            f"{r['success_rate']:.0%} | {r['cost_usd']:.4f} | {d} | {r['cache_hit_rate']:.0%} | "
+            f"{r['success_rate']:.0%} | {r['cost_usd']:.4f} | {d} | "
+            f"{r.get('subagent_runs', 0)}/{r['n']} | {sub} | {r['cache_hit_rate']:.0%} | "
             f"{r['api_calls']:.1f} | {r['peak_context']:,.0f} | {r.get('transforms', 0):.1f} | "
             f"{r['local_saved']:,.0f} | {r.get('saved_vs_native', 0):,.0f} | "
             f"{r['debt_tokens']:,.0f} | {r['expands']:.1f} | {r['wall_s']:.1f} |")

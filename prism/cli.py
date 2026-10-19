@@ -102,7 +102,11 @@ def _bench_run(args: argparse.Namespace) -> int:
 def _bench_report(args: argparse.Namespace) -> int:
     from prism.bench.report import load, markdown, summarize
 
-    text = markdown(summarize(load(args.results)), args.title)
+    rows = load(args.results)
+    if args.conditions:
+        keep = set(args.conditions.split(",")) | {args.baseline}
+        rows = [r for r in rows if r["condition"] in keep]
+    text = markdown(summarize(rows, args.baseline), args.title)
     if args.out:
         from pathlib import Path
 
@@ -220,6 +224,9 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("results", help="results.jsonl or its directory")
     rp.add_argument("--out", help="write markdown here")
     rp.add_argument("--title", default="PrismBench results")
+    rp.add_argument("--baseline", default="C0_baseline",
+                    help="condition the deltas are paired against, e.g. C0_recheck")
+    rp.add_argument("--conditions", help="comma-separated conditions to show (plus the baseline)")
     rp.set_defaults(fn=_bench_report)
     return p
 
