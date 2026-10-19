@@ -30,6 +30,7 @@ from typing import Any
 
 from prism.adapters.base import PI
 from prism.core.expand import expand
+from prism.core.native import reads_back, record_persisted
 from prism.core.runtime import Runtime
 from prism.core.session import Session
 from prism.core.text import estimate_tokens
@@ -56,6 +57,8 @@ def handle(msg: dict[str, Any], session: Session | None = None) -> dict[str, Any
 
     if event == "tool_call":
         s.log("tool_call", "", tool=tool, call_id=call.call_id, tool_kind=call.kind)
+        if reads_back(s, call):
+            s.log("native_expand", "native_persist", tool=tool, call_id=call.call_id)
         d = rt.on_tool_call(call)
         if d is None:
             return {}
@@ -75,7 +78,10 @@ def handle(msg: dict[str, Any], session: Session | None = None) -> dict[str, Any
         is_error = bool(msg.get("is_error"))
         s.log("tool_result", "", tool=tool, call_id=call.call_id, tool_kind=call.kind,
               tokens=estimate_tokens(text), native_persisted=native, failed=is_error)
-        out = rt.on_tool_result(ToolResult(call, text, is_error))
+        meta: dict[str, Any] = {"native_readback": True} if reads_back(s, call) else {}
+        if full:
+            record_persisted(s, str(full), call.call_id)
+        out = rt.on_tool_result(ToolResult(call, text, is_error, meta=meta))
         if out is None or out.text == text:
             return {}
         return {"text": out.text}

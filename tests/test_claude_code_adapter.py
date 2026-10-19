@@ -59,6 +59,26 @@ def test_native_expand_detected(make_session):
     assert s.store.events(s.run_id, "native_expand")[0]["module"] == "native_persist"
 
 
+def test_readback_of_a_persisted_output_reaches_the_planner(make_session, tmp_path):
+    full = tmp_path / "persisted" / "b1.txt"  # recorded by path, not found by the pattern
+    full.parent.mkdir()
+    body = "\n".join(f"diff --git a/m{i}.py b/m{i}.py" for i in range(4000))
+    full.write_text(body)
+    s = make_session(modules={"m4_offload": {"variant": "dedupe", "threshold_tokens": 100}})
+    s.config.planner = {"enabled": True, "readback": True}
+    resp = {**BASH_RESP, "stdout": body[:30_000], "stderr": "", "persistedOutputPath": str(full),
+            "persistedOutputSize": len(body)}
+    handle(payload("PostToolUse", "Bash", {"command": "git diff"}, resp, "b1"), s)
+    handle(payload("PreToolUse", "Read", {"file_path": str(full)}, tid="r1"), s)
+    assert s.store.events(s.run_id, "native_expand")[0]["data"]["call_id"] == "r1"
+    read = {**READ_RESP, "file": {**READ_RESP["file"], "filePath": str(full), "content": body}}
+    handle(payload("PostToolUse", "Read", {"file_path": str(full)}, read, "r1"), s)
+    plans = {e["data"]["call_id"]: e["data"] for e in s.store.events(s.run_id, "plan")}
+    assert plans["b1"]["native_visible"] == 575 and not plans["b1"]["readback"]
+    assert plans["r1"]["readback"] and plans["r1"]["content_class"] == "readback"
+    assert plans["r1"]["base_class"] == "doc"
+
+
 def test_wrap_roundtrip_and_exit_line():
     cmd = "pytest -q"
     assert unwrap(wrap(cmd)) == cmd and wrap(wrap(cmd)) == wrap(cmd)

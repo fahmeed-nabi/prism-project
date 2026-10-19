@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from prism.adapters.base import CLAUDE_CODE
+from prism.core.native import reads_back, record_persisted
 from prism.core.runtime import Runtime
 from prism.core.session import Session
 from prism.core.text import estimate_tokens
@@ -120,7 +121,7 @@ def from_text(tool: str, resp: Any, text: str) -> Any:
 def _pre(rt: Runtime, call: ToolCall) -> dict[str, Any] | None:
     s = rt.session
     s.log("tool_call", "", tool=call.tool, call_id=call.call_id, tool_kind=call.kind)
-    if any(isinstance(v, str) and _NATIVE_RESULTS_RE.search(v) for v in call.args.values()):
+    if reads_back(s, call, _NATIVE_RESULTS_RE):
         s.log("native_expand", "native_persist", tool=call.tool, call_id=call.call_id)
     d = rt.on_tool_call(call)
     if d is not None and d.kind == DecisionKind.SHORT_CIRCUIT:
@@ -145,7 +146,12 @@ def _post(rt: Runtime, call: ToolCall, resp: Any) -> dict[str, Any] | None:
     if text is None:
         return None
     body, exit_line = split_exit_line(text) if call.tool == "Bash" else (text, "")
-    meta = {"native_visible_tokens": NATIVE_PREVIEW_TOKENS} if persisted else {}
+    meta: dict[str, Any] = {}
+    if persisted:
+        record_persisted(s, str(resp["persistedOutputPath"]), call.call_id)
+        meta["native_visible_tokens"] = NATIVE_PREVIEW_TOKENS
+    if reads_back(s, call, _NATIVE_RESULTS_RE):
+        meta["native_readback"] = True
     out = rt.on_tool_result(ToolResult(call, body, raw=resp, meta=meta))
     if out is None or out.text == body:
         return None  # untouched: Claude Code shows its own rendering (incl. native preview)
