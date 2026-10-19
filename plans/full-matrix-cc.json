@@ -1,16 +1,108 @@
 {
- "note": "Full PrismBench matrix, Claude Code on the claude.ai login, Sonnet 4.6 (2026-10-15). Output-heavy tasks get every single-module condition; efficient-agent controls get C0 vs. the naive stack; many_tool compares tool-surface strategies. C2 masking is excluded: live contexts peak at ~40-50K tokens, below its 75K trigger, so it would replicate C0. Pi needs an API key. The Planner (C7) is added when built.",
+ "note": "Full PrismBench matrix, Claude Code on the claude.ai login, Sonnet 4.6 (2026-10-15). Output-heavy tasks get every single-module condition; efficient-agent controls get C0 vs. the naive stack; many_tool compares tool-surface strategies. C2 masking is excluded: live contexts peak at ~40-50K tokens, below its 75K trigger, so it would replicate C0. Pi needs an API key. The Planner (C7) is added when built. Added 2026-10-18: C7_planner (Planner v1) and C0_recheck (a same-time baseline for it) on every task.",
  "model": "claude-sonnet-4-6",
  "reps": 5,
- "harnesses": ["claude_code"],
+ "harnesses": [
+  "claude_code"
+ ],
  "cells": [
-  {"task": "suite_fix", "conditions": ["C0_baseline", "C0_wrap", "C1_pdout", "C3_delegate", "C4_offload", "C5_cache", "C6_stack"]},
-  {"task": "doc_qa", "conditions": ["C0_baseline", "C0_wrap", "C1_pdout", "C3_delegate", "C4_offload", "C5_cache", "C6_stack"]},
-  {"task": "diff_review", "conditions": ["C0_baseline", "C0_wrap", "C1_pdout", "C3_delegate", "C4_offload", "C5_cache", "C6_stack"]},
-  {"task": "bug_fix", "conditions": ["C0_baseline", "C0_wrap", "C1_pdout", "C3_delegate", "C4_offload", "C5_cache", "C6_stack"]},
-  {"task": "log_triage", "conditions": ["C0_baseline", "C0_wrap", "C1_pdout", "C3_delegate", "C4_offload", "C5_cache", "C6_stack"]},
-  {"task": "many_tool", "conditions": ["C0_baseline", "N_cc_toolsearch", "C1a_router"]},
-  {"task": "data_analysis", "conditions": ["C0_baseline", "C6_stack"]},
-  {"task": "repo_qa", "conditions": ["C0_baseline", "C6_stack"]}
+  {
+   "task": "suite_fix",
+   "conditions": [
+    "C0_baseline",
+    "C0_wrap",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C5_cache",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "doc_qa",
+   "conditions": [
+    "C0_baseline",
+    "C0_wrap",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C5_cache",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "diff_review",
+   "conditions": [
+    "C0_baseline",
+    "C0_wrap",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C5_cache",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "bug_fix",
+   "conditions": [
+    "C0_baseline",
+    "C0_wrap",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C5_cache",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "log_triage",
+   "conditions": [
+    "C0_baseline",
+    "C0_wrap",
+    "C1_pdout",
+    "C3_delegate",
+    "C4_offload",
+    "C5_cache",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "many_tool",
+   "conditions": [
+    "C0_baseline",
+    "N_cc_toolsearch",
+    "C1a_router",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "data_analysis",
+   "conditions": [
+    "C0_baseline",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  },
+  {
+   "task": "repo_qa",
+   "conditions": [
+    "C0_baseline",
+    "C6_stack",
+    "C0_recheck",
+    "C7_planner"
+   ]
+  }
  ]
 }
