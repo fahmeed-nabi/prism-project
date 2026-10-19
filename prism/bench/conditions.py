@@ -37,6 +37,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Planner v1: the same output modules, one priced choice per output. M5 is left out (never
     # significant, F23), and tasks with MCP tools use native tool search instead of M1a (F12).
     "C7_planner": {**M3, **M1B, **M4},
+    # The unmodified harness again, run alongside a later condition: measures drift since the
+    # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
+    "C0_recheck": {},
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
