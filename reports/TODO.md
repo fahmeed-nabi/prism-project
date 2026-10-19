@@ -9,7 +9,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 | Milestone | Date | Status |
 |---|---|---|
 | Proposal | Sep 30 – Oct 2 | done |
-| **Checkpoint lightning talk** | Oct 26 – 30 | slides not started |
+| **Checkpoint lightning talk** | Oct 26 – 30 | slides drafted |
 | **Final presentation + report** | Nov 23 – Dec 9 | not started |
 | Paper presentation (course) | Weeks 9–14 | check date |
 
@@ -89,7 +89,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 
 - [x] Checkpoint write-ups: [foundation](checkpoints/2026-10-13-foundation.md), [second harness](checkpoints/2026-10-13-second-harness.md)
 - [x] Results pages: dry runs, M1a probe, calibration, pilot
-- [ ] **Checkpoint talk slides** (Oct 26–30): architecture, F1–F17, pilot numbers, plan for November
+- [x] **Checkpoint talk slides** (Oct 26–30): 8-slide, 5-minute deck with speaker notes; proposal feedback mapped ([checkpoints/2026-10-18-checkpoint-talk.md](checkpoints/2026-10-18-checkpoint-talk.md))
+- [ ] Rehearse the talk to 5:00; share the deck link if it is submitted
 - [ ] Live dashboard: baseline vs. Planner side by side with running $, cache hit, debt (plan §10)
 - [ ] Final report
 - [ ] Final presentation + live demo
