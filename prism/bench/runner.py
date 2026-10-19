@@ -141,6 +141,8 @@ class Bench:
         overrides, manual = native_overrides(config["modules"], spec.harness)
         for item in manual:  # cannot be switched off: the run reports the combination
             self.store.log_event(run_id, "native_override_unavailable", "", feature=item)
+        if config.get("planner", {}).get("enabled") and task.mcp_servers():
+            overrides.setdefault("ENABLE_TOOL_SEARCH", "true")  # F12: native beats the router
         if spec.harness == "claude_code":
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key,

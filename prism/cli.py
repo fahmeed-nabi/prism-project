@@ -111,6 +111,27 @@ def _bench_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _planner_calibrate(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from prism.planner.priors import DEFAULT_PATH, calibrate
+
+    stores = [Path(r) / "prism.sqlite" if Path(r).is_dir() else Path(r) for r in args.runs]
+    priors = calibrate(stores)
+    out = args.out or DEFAULT_PATH
+    priors.save(out)
+    for module, by in sorted(priors.options.items()):
+        for cls, p in sorted(by.items()):
+            print(f"{module:<14} {cls:<12} n={p.n:<4} ratio={p.ratio:.2f} p_expand={p.p_expand:.2f} "
+                  f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
+    for cls, p in sorted(priors.native.items()):
+        print(f"{'native leave':<14} {cls:<12} n={p.n:<4} p_expand={p.p_expand:.2f} "
+              f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
+    print(f"worker ${priors.worker_usd_per_token * 1e6:.3f}/MTok, {priors.worker_seconds}s per call; "
+          f"{priors.remaining_calls} main calls remain after a tool result\nwrote {out}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="prism")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -156,6 +177,11 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--max-weekly-utilization", type=float, default=0.95,
                     help="stop once the weekly usage window is this full")
     br.set_defaults(fn=_bench_run)
+    pl = sub.add_parser("planner", help="Planner v1").add_subparsers(dest="planner_cmd", required=True)
+    pc = pl.add_parser("calibrate", help="measure the cost model's priors from bench runs")
+    pc.add_argument("runs", nargs="+", help="bench out dirs (or prism.sqlite files)")
+    pc.add_argument("--out", help="priors JSON (default: the package's priors_default.json)")
+    pc.set_defaults(fn=_planner_calibrate)
     rp = b.add_parser("report", help="summarize results.jsonl")
     rp.add_argument("results", help="results.jsonl or its directory")
     rp.add_argument("--out", help="write markdown here")
