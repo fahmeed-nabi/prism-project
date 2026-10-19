@@ -47,6 +47,21 @@ def test_bridge_reads_full_output_from_truncation_notice(make_session, tmp_path)
     assert ev["native_persisted"] and ev["tokens"] > 10_000
 
 
+def test_bridge_detects_readback_of_full_output(make_session, tmp_path):
+    full = tmp_path / "pi-bash-y.log"
+    full.write_text(big_text(3000))
+    s = make_session(modules={"m4_offload": {"variant": "dedupe"}})
+    s.config.planner = {"enabled": True, "readback": True}
+    handle({"event": "tool_result", "tool": "bash", "call_id": "c1", "input": {"command": "t"},
+            "text": "", "full_output_path": str(full), "is_error": False}, s)
+    handle({"event": "tool_call", "tool": "read", "call_id": "c2", "input": {"path": str(full)}}, s)
+    assert s.store.events(s.run_id, "native_expand")[0]["data"]["call_id"] == "c2"
+    handle({"event": "tool_result", "tool": "read", "call_id": "c2", "input": {"path": str(full)},
+            "text": big_text(3000), "is_error": False}, s)
+    plans = {e["data"]["call_id"]: e["data"] for e in s.store.events(s.run_id, "plan")}
+    assert plans["c2"]["readback"] and not plans["c1"]["readback"]
+
+
 def test_bridge_short_circuit_maps_to_block(make_session, tmp_path):
     s = make_session(modules={"m5_result_cache": {"short_circuit": True}})
     s.workspace = str(tmp_path)

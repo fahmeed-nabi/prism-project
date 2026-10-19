@@ -16,6 +16,13 @@ from prism.adapters.claude_code.hook import NATIVE_PREVIEW_TOKENS
 from prism.core.store import Store
 
 MAX_GAP_S = 300  # well under the 5-minute cache TTL's worst case
+# Harness tools that start a subagent with its own context. Whether the agent spawns one is its
+# own choice and dominates some tasks' cost (repo_qa: ~$0.09 without, ~$0.20 with).
+SUBAGENT_TOOLS = ("Agent", "Task")
+
+
+def subagent_calls(tool_calls: list[dict[str, Any]]) -> int:
+    return sum(1 for e in tool_calls if e["data"].get("tool") in SUBAGENT_TOOLS)
 
 
 def _pct(xs: list[float], q: float) -> float | None:
@@ -98,6 +105,7 @@ def run_metrics(store: Store, run_id: str) -> dict[str, Any]:
         "api_latency_ms_p95": _pct(lat, 0.95),
         "max_request_gap_s": round(max_gap, 1),
         "tool_calls": len(kinds.get("tool_call", [])),
+        "subagents": subagent_calls(kinds.get("tool_call", [])),
         "transforms": by_module,
         "local_tokens_saved": claimed,
         "local_saved_by_kind": {"transform": saved_transform, "cache": saved_cache, "mask": saved_mask},

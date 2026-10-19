@@ -123,6 +123,79 @@ def test_diff_review_has_exactly_one_behavior_change(tmp_path):
     (tmp_path / ANSWER_FILE).write_text(f"{t.target[0]}:some_other_function")
     assert not t.check(tmp_path, "").success
 
+
+def test_lock_leak_hides_the_leak_behind_a_later_suspect(tmp_path):
+    import re
+
+    from prism.bench.tasks.lock_leak import REINDEX_AT, LockLeak
+
+    t = LockLeak()
+    sim = t.simulate()
+    timeouts = [j["arrive"] for j in sim["jobs"] if j["start"] is None]
+    assert timeouts and min(timeouts) >= REINDEX_AT  # nothing fails until the reindex
+    t.setup(tmp_path)
+    inv = [line for f in sorted((tmp_path / "logs").iterdir())
+           for line in f.read_text().splitlines() if "name=inventory " in line]
+    assert 20_000 < sum(len(x) + 1 for x in inv) < 30_000  # large, below Claude Code's persist limit
+    taken = {re.search(r"job=(job-\w+)", x).group(1) for x in inv if "acquired" in x}
+    returned = {re.search(r"job=(job-\w+)", x).group(1) for x in inv if "released" in x}
+    assert taken - returned == {t.key}
+    first_timeout = next(x for x in sorted(inv) if "timeout" in x)
+    last = [x for x in sorted(inv) if "acquired" in x and x < first_timeout][-1]
+    assert sim["reindex"] in last  # the obvious suspect is the wrong one
+    (tmp_path / ANSWER_FILE).write_text(sim["reindex"])
+    assert not t.check(tmp_path, "").success
+    (tmp_path / ANSWER_FILE).write_text(t.key)
+    assert t.check(tmp_path, "").success
+
+
+def test_sla_credit_every_rule_matters(tmp_path):
+    from prism.bench.tasks.sla_credit import CUSTOMER, SLACredit
+
+    t = SLACredit()
+    assert t.downtime_minutes() == 120 and t.expected() == 1845.00
+    t.setup(tmp_path)
+    for name in ("service-level-agreement.md", "incidents-2026-09.md", "customers.md"):
+        assert len((tmp_path / "docs" / name).read_text()) > 20_000
+    register = (tmp_path / "docs" / "customers.md").read_text()
+    assert f"| {CUSTOMER['name']} | Business | eu-west | Compute, Queue | 18,450.00 |" in register
+    (tmp_path / ANSWER_FILE).write_text("1845.00")
+    assert t.check(tmp_path, "").success
+    (tmp_path / ANSWER_FILE).write_text("2105.00")  # add-on wrongly in the credit base
+    assert not t.check(tmp_path, "").success
+
+
+def test_api_changes_signature_diff_is_exactly_the_expected_set(tmp_path):
+    import ast
+    import subprocess
+
+    from prism.bench.tasks.api_changes import CHANGED, APIChanges
+
+    t = APIChanges()
+    t.setup(tmp_path)
+
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+
+    def sigs(tag):
+        out = {}
+        for f in git("ls-tree", "--name-only", f"{tag}:acme").split():
+            for node in ast.parse(git("show", f"{tag}:acme/{f}")).body:
+                if isinstance(node, ast.FunctionDef):
+                    a = node.args
+                    out[node.name] = ([p.arg for p in a.args], [ast.unparse(d) for d in a.defaults],
+                                      [(p.arg, d and ast.unparse(d)) for p, d in zip(a.kwonlyargs, a.kw_defaults)])
+        return out
+
+    old, new = sigs("v2.0"), sigs("v2.1")
+    changed = {n for n in old if old[n] != new[n] and not n.startswith("_")}
+    assert changed == CHANGED and "_normalize_row" in {n for n in old if old[n] != new[n]}
+    assert len(git("diff", "v2.0", "v2.1")) > 60_000
+    (tmp_path / ANSWER_FILE).write_text("\n".join(sorted(CHANGED)))
+    assert t.check(tmp_path, "").success
+    (tmp_path / ANSWER_FILE).write_text("\n".join(sorted(CHANGED | {"rotate_keys"})))  # reverted
+    assert not t.check(tmp_path, "").success
+
 def test_data_analysis_checker(tmp_path):
     t = TASKS["data_analysis"]()
     t.setup(tmp_path)
@@ -181,6 +254,30 @@ def test_metrics_and_report(store):
     rows = {r["condition"]: r for r in summarize(recs)}
     assert rows["C4"]["delta_cost_pct"] == pytest.approx(-20.0)
     assert bootstrap_ci([1.0]) is None
+
+
+def test_report_stratifies_by_subagent_use_and_takes_a_baseline(store, tmp_path):
+    """repo_qa: the agent's own choice to spawn a subagent doubles a run's cost."""
+    import json
+
+    from prism.bench.report import load, markdown
+
+    store.log_event("t.C7.h.r0", "tool_call", "", tool="Agent", call_id="a")
+    store.log_event("t.C7.h.r0", "tool_call", "", tool="Read", call_id="b")
+    assert run_metrics(store, "t.C7.h.r0")["subagents"] == 1
+    runs = [("C0_recheck", 0, 0.10), ("C0_recheck", 1, 0.10), ("C7", 0, 0.22), ("C7", 1, 0.09)]
+    lines = [json.dumps({"run_id": f"t.{c}.h.r{rep}", "task": "t", "harness": "h", "condition": c,
+                         "rep": rep, "success": True, "wall_s": 1, "harness_reported_cost_usd": None,
+                         "metrics": {"cost_usd": cost, "cache_hit_rate": 0.9, "api_calls": 5,
+                                     "peak_context_tokens": 1, "local_tokens_saved": 0,
+                                     "recovery_debt_tokens": 0, "expands": 0, "transforms": {}}})
+             for c, rep, cost in runs]  # written before the metric existed: backfilled from the store
+    (tmp_path / "results.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    rows = {r["condition"]: r for r in summarize(load(tmp_path), baseline="C0_recheck")}
+    assert rows["C7"]["delta_cost_pct"] == pytest.approx(55.0)  # all runs: looks like a regression
+    assert rows["C7"]["subagent_runs"] == 1
+    assert rows["C7"]["delta_no_subagent_pct"] == pytest.approx(-10.0)
+    assert "Δcost vs C0_recheck" in markdown(list(rows.values()))
 
 
 

@@ -37,9 +37,13 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Planner v1: the same output modules, one priced choice per output. M5 is left out (never
     # significant, F23), and tasks with MCP tools use native tool search instead of M1a (F12).
     "C7_planner": {**M3, **M1B, **M4},
+    # Planner v2: read-backs of persisted outputs priced apart, uncertainty-priced recovery
+    # (unmeasured classes are left alone) and a margin over leave. Same modules as C7.
+    "C8_planner_v2": {**M3, **M1B, **M4},
     # The unmodified harness again, run alongside a later condition: measures drift since the
     # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
     "C0_recheck": {},
+    "C0_recheck2": {},  # the same, alongside C8 (a week after C0_recheck)
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -60,7 +64,11 @@ ADAPTER_OPTIONS: dict[str, dict[str, Any]] = {
 }
 
 
-PLANNER: dict[str, dict[str, Any]] = {"C7_planner": {"enabled": True}}
+PLANNER: dict[str, dict[str, Any]] = {
+    "C7_planner": {"enabled": True},
+    "C8_planner_v2": {"enabled": True, "priors": "priors_v2.json", "readback": True,
+                      "pessimism": 1.0, "tie_margin": 0.05},
+}
 
 
 def config_for(condition: str) -> dict[str, Any]:

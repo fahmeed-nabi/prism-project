@@ -1,11 +1,12 @@
-"""Planner v1 (plan §6): priced choice among output modules, calibrated from measured runs."""
+"""The Planner (plan §6): priced choice among output modules, calibrated from measured runs."""
 
 import pytest
 
 from prism.core.runtime import Runtime
 from prism.core.types import Capability, ToolCall, ToolResult
-from prism.planner.planner import Planner, Prices
+from prism.planner.planner import Planner, Prices, upper_bound
 from prism.planner.priors import Prior, Priors, calibrate
+from prism.planner.replay import compare, decisions
 
 ALL = set(Capability)
 
@@ -130,3 +131,109 @@ def test_calibrate_measures_ratio_expansion_and_native_readback(make_session, st
     p.save(tmp_path / "p.json")
     assert Priors.load(tmp_path / "p.json").options["m4_offload"]["doc"].ratio == 0.25
     assert s.run_id == "cal"
+
+
+# -- v2 options ---------------------------------------------------------------------------------
+DOC_PRIORS = Priors(
+    options={"m3_delegate": {"doc": Prior(ratio=0.05, p_expand=0.1, expand_tokens=3000, expand_calls=1, n=20),
+                             "readback": Prior(ratio=0.05, p_expand=0.9, expand_tokens=15000,
+                                               expand_calls=2, n=20)},
+             "m4_offload": {"log": Prior(ratio=0.2, p_expand=0.0, expand_tokens=0, expand_calls=0, n=15),
+                            "*": Prior(ratio=0.2, p_expand=0.0, expand_tokens=0, expand_calls=0, n=15)}},
+    worker_usd_per_token=0.5e-6, worker_seconds=20, remaining_calls=3.4)
+
+
+def test_v1_defaults_ignore_v2_signals(session):
+    p = Planner(DOC_PRIORS)
+    assert (p.readback, p.tie_margin, p.pessimism) == (False, 0.0, 0.0)
+    res = res_for("Read", {"file_path": "/w/tool-results/b1.txt"}, "read", words(15000),
+                  {"native_readback": True})
+    assert p.options(res, session, [Stub("m3_delegate")])[0] == "doc"
+
+
+def test_readback_is_priced_as_its_own_class(session):
+    res = res_for("Read", {"file_path": "/w/tool-results/b1.txt"}, "read", words(15000),
+                  {"native_readback": True})
+    v1 = Planner(DOC_PRIORS).options(res, session, [Stub("m3_delegate")])[1]
+    cls, v2 = Planner(DOC_PRIORS, readback=True).options(res, session, [Stub("m3_delegate")])
+    assert v1[0].module == "m3_delegate"  # as a doc, a worker summary looks cheap
+    assert cls == "readback" and v2[0].module == ""  # the agent asked for all of it: leave it
+
+
+def test_tie_margin_keeps_near_ties_unchanged(session):
+    res = res_for("Read", {"file_path": "/w/handbook/tariff.md"}, "read", words(15000))
+    planner = Planner(DOC_PRIORS)
+    opts = planner.options(res, session, [Stub("m3_delegate")])[1]
+    leave = next(o for o in opts if not o.module)
+    gain = 1 - opts[0].cost / leave.cost
+    assert opts[0].module == "m3_delegate" and 0 < gain < 1
+    m3 = Stub("m3_delegate")
+    assert Planner(DOC_PRIORS, tie_margin=gain + 0.01).decide(res, session, [m3]) is None
+    assert m3.calls == 0 and session.store.events(session.run_id, "plan")[-1]["data"]["chosen"] == "leave"
+    assert Planner(DOC_PRIORS, tie_margin=gain - 0.01).decide(res, session, [m3]) is not None
+
+
+def test_upper_bound():
+    assert upper_bound(0.5, 0, 1.0) == 1.0  # never measured: assume the worst
+    assert upper_bound(0.3, 20, 0.0) == pytest.approx(0.3)
+    assert 0.05 < upper_bound(0.0, 15, 1.0) < 0.07
+    assert upper_bound(0.5, 10, 1.0) > upper_bound(0.5, 100, 1.0) > 0.5
+
+
+def test_pessimism_leaves_unmeasured_classes_alone(session):
+    doc = res_for("Read", {"file_path": "/w/handbook/tariff.md"}, "read", words(15000))
+    log = res_for("Bash", {"command": "cat logs/api.log"}, "shell", words(3000))
+    m4 = [Stub("m4_offload")]
+    # v1 borrows M4's average over other classes for docs; it has never been measured on one
+    assert Planner(DOC_PRIORS).options(doc, session, m4)[1][0].module == "m4_offload"
+    pessimist = Planner(DOC_PRIORS, pessimism=1.0)
+    assert pessimist.options(doc, session, m4)[1][0].module == ""
+    assert pessimist.options(log, session, m4)[1][0].module == "m4_offload"  # 0/15 expanded: still wins
+    assert DOC_PRIORS.get("m4_offload", "doc", strict=True) == Prior(
+        ratio=0.2, p_expand=1.0, expand_tokens=0.0, expand_calls=0.0, n=0)
+
+
+def test_runtime_passes_v2_options(make_session, store):
+    s = make_session(modules={"m4_offload": {}})
+    s.config.planner = {"enabled": True, "readback": True, "tie_margin": 0.05, "pessimism": 1.0}
+    p = Runtime.build(s, ALL, layer="tool").planner
+    assert (p.readback, p.tie_margin, p.pessimism) == (True, 0.05, 1.0)
+
+
+def test_priors_load_by_bare_name():
+    assert Priors.load("priors_default.json").options  # shipped with the package
+    assert Priors.load("no_such_priors.json").source == "defaults"
+
+
+def test_replay_reproduces_logged_decisions(make_session, store):
+    rid = "doc_qa.C7_planner.claude_code.r0.a"
+    store.register_run(rid, config={}, meta={})
+    s = make_session(run_id=rid)
+    store.log_request(rid, role="main", model="claude-sonnet-4-6", status=200, input_tokens=3,
+                      cache_write_5m=0, cache_write_1h=2000, cache_read=38000, output_tokens=200,
+                      cost_usd=0.02)
+    planner = Planner(DOC_PRIORS)
+    for i, text in enumerate([words(15000), words(800)]):
+        res = ToolResult(ToolCall("Read", {"file_path": f"/w/h{i}.md"}, f"c{i}", "read"), text, False)
+        planner.decide(res, s, [Stub("m3_delegate")])  # the worker's fixed cost loses on 800 tokens
+    decs = list(decisions(store.path, "C7_planner"))
+    assert [d.chosen for d in decs] == ["m3_delegate", "leave"]
+    assert len(decs) == 2 and decs[0].task == "doc_qa" and decs[0].prices == Prices.for_session(s)
+    same = compare(decs, lambda _t: planner)["doc_qa"]
+    assert (same.decisions, same.agree) == (2, 2)
+    other = compare(decs, lambda _t: Planner(DOC_PRIORS, tie_margin=0.99))["doc_qa"]
+    assert other.agree == 1 and [new for _, new in other.changed] == ["leave"]
+
+
+def test_calibrate_counts_readbacks_apart_and_excludes_runs(make_session, store):
+    for rid in ("doc_qa.C3.claude_code.r0.a", "diff_review.C3.claude_code.r0.b"):
+        store.register_run(rid, config={}, meta={})
+        store.put_artifact(f"ref_{rid[:4]}", rid, "m3_delegate", "read:/w/x.txt", words(4000))
+        store.log_event(rid, "tool_result", "", call_id="t1", tool="Read", tool_kind="read", tokens=4000)
+        store.log_event(rid, "transform", "m3_delegate", call_id="t1", tokens_before=4000,
+                        tokens_after=200, ref=f"ref_{rid[:4]}", content_class="doc")
+    store.log_event("diff_review.C3.claude_code.r0.b", "native_expand", "native_persist", call_id="t1")
+    both = calibrate([store.path])
+    assert both.options["m3_delegate"]["doc"].n == 1 and both.options["m3_delegate"]["readback"].n == 1
+    held_out = calibrate([store.path], exclude=lambda rid: rid.startswith("diff_review."))
+    assert "readback" not in held_out.options["m3_delegate"]

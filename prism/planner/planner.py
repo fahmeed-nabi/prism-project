@@ -1,4 +1,4 @@
-"""Planner v1: myopic, cache-aware arbitration of a tool output (plan §6.2–6.3).
+"""Planner: myopic, cache-aware arbitration of a tool output (plan §6.2–6.3).
 
 At a post-tool event the Planner prices every applicable option, including leaving the output
 alone, and applies the cheapest:
@@ -16,23 +16,51 @@ with a short preview (Claude Code's persisted outputs), leaving it costs the pre
 measured chance that the agent reads the full output back. That one term reproduces the full
 matrix's rule "don't rewrite an output the harness already offloaded" (F20, F22) from prices
 instead of a hard-coded exception.
+
+v2 options (off by default, so ``{"enabled": true}`` stays v1):
+  readback    an output that reads back a file the harness persisted is priced as its own
+              content class: the agent asked for the full content, and a summary of it is likely
+              to be read again (Planner audit, diff_review)
+  tie_margin  a module must beat leaving the output alone by this fraction of leave's cost; a
+              smaller gap is within the priors' error, and the no-op carries no recovery risk
+  pessimism   price recovery at an upper confidence bound on p_expand (Wilson, z = pessimism)
+              instead of its mean, and price a content class the module was never measured on
+              as "the agent reads all of it back once" instead of borrowing the module's
+              average over other classes. Leaving an output carries no such uncertainty, so
+              without evidence the Planner leaves it alone. Motivated by leave-one-task-out
+              replay: each content class was measured on essentially one task, and borrowed
+              averages chose actions the held-out data shows are the worst (doc_qa: M1b)
+
+Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
+the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from prism.core.session import Session
 from prism.core.text import estimate_tokens
-from prism.core.types import ToolResult
+from prism.core.types import ToolResult, classify_tool
 from prism.gateway.pricing import price_for
 from prism.modules.m3_delegate import content_class
-from prism.planner.priors import Priors
+from prism.planner.priors import Prior, Priors
 
 DEFAULT_MODEL = "claude-sonnet-4-6"
 DEFAULT_CONTEXT = 40_000
 TURN_OUTPUT_TOKENS = 300  # a short tool-calling turn
+READBACK = "readback"
+
+
+def upper_bound(p: float, n: int, z: float) -> float:
+    """Wilson score upper bound for a rate ``p`` measured ``n`` times; 1 when never measured."""
+    if n <= 0:
+        return 1.0
+    centre = p + z * z / (2 * n)
+    spread = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return min(1.0, (centre + spread) / (1 + z * z / n))
 
 
 @dataclass
@@ -64,8 +92,10 @@ class Prices:
     context: int
 
     @classmethod
-    def for_session(cls, s: Session) -> Prices:
-        mains = [r for r in s.store.requests(s.run_id) if r["role"] == "main" and r["status"] == 200]
+    def for_session(cls, s: Session, until: float | None = None) -> Prices:
+        """Prices as of now, or as of time ``until`` (replaying an earlier decision)."""
+        mains = [r for r in s.store.requests(s.run_id) if r["role"] == "main" and r["status"] == 200
+                 and (until is None or r["ts"] <= until)]
         last = mains[-1] if mains else None
         p = price_for((last or {}).get("model") or DEFAULT_MODEL) or price_for(DEFAULT_MODEL)
         one_hour = any((r["cache_write_1h"] or 0) > 0 for r in mains[-3:])
@@ -74,13 +104,20 @@ class Prices:
         return cls(p.input / 1e6, p.output / 1e6, p.cache_read / 1e6,
                    p.write_1h_mult if one_hour else p.write_5m_mult, ctx or DEFAULT_CONTEXT)
 
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
 
 class Planner:
     def __init__(self, priors: Priors | None = None, latency_usd_per_s: float = 0.0005,
-                 horizon: float | None = None):
+                 horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
+                 pessimism: float = 0.0):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
+        self.readback = readback
+        self.tie_margin = tie_margin
+        self.pessimism = pessimism
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -93,40 +130,70 @@ class Planner:
     def debt(self, p_expand: float, tokens: float, calls: float, pr: Prices) -> float:
         return p_expand * (self.keep(tokens, pr) + calls * self.one_more_turn(pr))
 
-    def options(self, res: ToolResult, s: Session, modules: list[Any]) -> tuple[str, list[Option]]:
-        pr = Prices.for_session(s)
-        n = estimate_tokens(res.text)
-        cls = content_class(res.call, res.text)
-        visible = res.meta.get("native_visible_tokens")
+    def prior_debt(self, prior: Prior, n: int, pr: Prices) -> float:
+        """Expected recovery debt under ``prior``: its mean, or (pessimism) an upper bound, with
+        a never-observed expansion priced as reading the whole output back in one call."""
+        if self.pessimism <= 0:
+            return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
+        tokens, calls = (prior.expand_tokens, prior.expand_calls) if prior.expand_tokens else (n, 1.0)
+        return self.debt(upper_bound(prior.p_expand, prior.n, self.pessimism), tokens, calls, pr)
+
+    def price(self, n: int, cls: str, kind: str, visible: int | None, modules: list[str],
+              pr: Prices) -> list[Option]:
+        """Every option for an output of ``n`` tokens, cheapest first."""
         if visible is not None and visible < n:  # the harness already shows only a preview
-            nat = self.priors.get_native(res.call.kind)
             leave = Option("", visible, self.keep(visible, pr), 0.0,
-                           self.debt(nat.p_expand, nat.expand_tokens, nat.expand_calls, pr))
+                           self.prior_debt(self.priors.get_native(kind), n, pr))
         else:
             leave = Option("", n, self.keep(n, pr), 0.0, 0.0)
         opts = [leave]
-        for m in modules:
-            prior = self.priors.get(m.name, cls)
+        for name in modules:
+            prior = self.priors.get(name, cls, strict=self.pessimism > 0)
             tokens = prior.ratio * n
             action = 0.0
-            if m.name == "m3_delegate":
+            if name == "m3_delegate":
                 action = (self.priors.worker_usd_per_token * n
                           + self.latency_usd_per_s * self.priors.worker_seconds)
-            opts.append(Option(m.name, tokens, self.keep(tokens, pr), action,
-                               self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)))
-        return cls, sorted(opts, key=lambda o: o.cost)
+            opts.append(Option(name, tokens, self.keep(tokens, pr), action,
+                               self.prior_debt(prior, n, pr)))
+        return sorted(opts, key=lambda o: o.cost)
+
+    def classify(self, res: ToolResult) -> str:
+        if self.readback and res.meta.get("native_readback"):
+            return READBACK
+        return content_class(res.call, res.text)
+
+    def options(self, res: ToolResult, s: Session, modules: list[Any]) -> tuple[str, list[Option]]:
+        cls = self.classify(res)
+        return cls, self.price(estimate_tokens(res.text), cls, res.call.kind,
+                               res.meta.get("native_visible_tokens"), [m.name for m in modules],
+                               Prices.for_session(s))
+
+    def ranked(self, opts: list[Option]) -> list[Option]:
+        """The options worth trying, in order: modules that beat leave by the margin, then leave."""
+        leave = next(o for o in opts if not o.module)
+        bar = leave.cost * (1 - self.tie_margin)
+        return [o for o in opts if o.module and o.cost < bar] + [leave]
+
+    def choice(self, opts: list[Option]) -> str:
+        """The option ``decide`` tries first ("leave" when no module clears the margin)."""
+        return self.ranked(opts)[0].module or "leave"
 
     # -- decision -----------------------------------------------------------------------------
     def decide(self, res: ToolResult, s: Session, modules: list[Any]) -> ToolResult | None:
-        """Apply the cheapest option. A module that declines its turn (returns None) falls
-        through to the next cheapest; reaching "leave" keeps the output as it is."""
+        """Apply the cheapest option that clears the margin. A module that declines its turn
+        (returns None) falls through to the next; reaching "leave" keeps the output as it is."""
         eligible = [m for m in modules if m.eligible(res, s)]
         if not eligible:
             return None
-        cls, opts = self.options(res, s, eligible)
+        pr = Prices.for_session(s)
+        cls = self.classify(res)
+        n = estimate_tokens(res.text)
+        visible = res.meta.get("native_visible_tokens")
+        opts = self.price(n, cls, res.call.kind, visible, [m.name for m in eligible], pr)
         by_name = {m.name: m for m in eligible}
         chosen, out = "leave", None
-        for o in opts:
+        for o in self.ranked(opts):
             if not o.module:
                 break
             out = by_name[o.module].on_tool_result(res, s)
@@ -134,7 +201,24 @@ class Planner:
                 chosen = o.module
                 break
         s.log("plan", chosen if out is not None else "", call_id=res.call.call_id,
-              tool=res.call.tool, content_class=cls, tokens=estimate_tokens(res.text),
-              native_visible=res.meta.get("native_visible_tokens"), chosen=chosen,
+              tool=res.call.tool, tool_kind=res.call.kind, content_class=cls,
+              base_class=content_class(res.call, res.text), tokens=n, native_visible=visible,
+              readback=bool(res.meta.get("native_readback")), chosen=chosen,
+              tie_margin=self.tie_margin, pessimism=self.pessimism, prices=pr.as_dict(),
               options=[o.as_dict() for o in opts])
         return out
+
+
+def replay(plan: dict[str, Any], planner: Planner, pr: Prices | None = None,
+           readback: bool | None = None) -> list[Option]:
+    """Price a logged decision (a ``plan`` event's data) again under ``planner``'s priors.
+
+    Events logged before v2 carry neither prices nor the read-back flag: pass ``pr`` (prices at
+    the event's time) and ``readback`` (whether the call read back a persisted output)."""
+    pr = pr or Prices(**plan["prices"])
+    readback = plan.get("readback", False) if readback is None else readback
+    cls = READBACK if planner.readback and readback else plan.get("base_class",
+                                                                  plan["content_class"])
+    modules = [o["module"] for o in plan["options"] if o["module"] != "leave"]
+    return planner.price(plan["tokens"], cls, plan.get("tool_kind") or classify_tool(plan["tool"]),
+                         plan.get("native_visible"), modules, pr)

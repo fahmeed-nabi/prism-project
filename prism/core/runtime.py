@@ -122,7 +122,10 @@ class Runtime:
 
             rt.planner = Planner(Priors.load(pcfg.get("priors")),
                                  latency_usd_per_s=pcfg.get("latency_usd_per_s", 0.0005),
-                                 horizon=pcfg.get("horizon"))
+                                 horizon=pcfg.get("horizon"),
+                                 readback=pcfg.get("readback", False),
+                                 tie_margin=pcfg.get("tie_margin", 0.0),
+                                 pessimism=pcfg.get("pessimism", 0.0))
         return rt
 
     def report_unavailable(self) -> None:
