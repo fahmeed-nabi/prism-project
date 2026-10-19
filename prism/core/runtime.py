@@ -13,6 +13,7 @@ import pkgutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from prism.adapters.base import native_overlaps, native_policy
 from prism.core.module import REGISTRY, PrismModule
@@ -87,6 +88,7 @@ class Runtime:
     modules: list[PrismModule] = field(default_factory=list)
     unavailable: list[Unavailable] = field(default_factory=list)
     deferred: list[tuple[str, list[str]]] = field(default_factory=list)  # (module, native features)
+    planner: Any = None  # prism.planner.Planner when config [planner] enabled = true
 
     @classmethod
     def build(cls, session: Session, capabilities: frozenset[Capability] | set[Capability],
@@ -113,6 +115,14 @@ class Runtime:
                 continue
             rt.modules.append(mod_cls(**{k: v for k, v in params.items()
                                          if k not in ("enabled", "native")}))
+        pcfg = session.config.planner
+        if pcfg.get("enabled") and layer != "request":
+            from prism.planner.planner import Planner
+            from prism.planner.priors import Priors
+
+            rt.planner = Planner(Priors.load(pcfg.get("priors")),
+                                 latency_usd_per_s=pcfg.get("latency_usd_per_s", 0.0005),
+                                 horizon=pcfg.get("horizon"))
         return rt
 
     def report_unavailable(self) -> None:
@@ -156,8 +166,15 @@ class Runtime:
         if is_prism_tool(res.call):
             return None  # never re-compress an expansion
         changed = False
+        arbitrated = [m for m in self.modules if self.planner and m.planner_role == "transform"]
         for m in self.modules:
+            if m in arbitrated:
+                continue
             out = m.on_tool_result(res, self.session)
+            if out is not None:
+                res, changed = out, True
+        if arbitrated:  # Planner: one priced choice instead of first-claimant-wins
+            out = self.planner.decide(res, self.session, arbitrated)
             if out is not None:
                 res, changed = out, True
         return res if changed else None

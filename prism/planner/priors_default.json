@@ -1,0 +1,142 @@
+{
+ "options": {
+  "m1b_pd_out": {
+   "test_output": {
+    "ratio": 0.1273,
+    "p_expand": 0.2308,
+    "expand_tokens": 450.3,
+    "expand_calls": 1.0,
+    "n": 13
+   },
+   "other": {
+    "ratio": 0.0519,
+    "p_expand": 0.7857,
+    "expand_tokens": 12863.5,
+    "expand_calls": 3.73,
+    "n": 14
+   },
+   "code": {
+    "ratio": 0.0996,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 10
+   },
+   "doc": {
+    "ratio": 0.5036,
+    "p_expand": 0.9091,
+    "expand_tokens": 16032.7,
+    "expand_calls": 2.8,
+    "n": 11
+   },
+   "log": {
+    "ratio": 0.9106,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 6
+   },
+   "*": {
+    "ratio": 0.2663,
+    "p_expand": 0.4444,
+    "expand_tokens": 12632.4,
+    "expand_calls": 3.0,
+    "n": 54
+   }
+  },
+  "m4_offload": {
+   "test_output": {
+    "ratio": 0.1293,
+    "p_expand": 0.5556,
+    "expand_tokens": 1411.6,
+    "expand_calls": 1.6,
+    "n": 9
+   },
+   "other": {
+    "ratio": 0.994,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 4
+   },
+   "doc": {
+    "ratio": 0.4192,
+    "p_expand": 0.8571,
+    "expand_tokens": 10920.6,
+    "expand_calls": 1.58,
+    "n": 14
+   },
+   "code": {
+    "ratio": 0.9946,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 1
+   },
+   "log": {
+    "ratio": 0.2373,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 11
+   },
+   "search": {
+    "ratio": 0.9076,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 1
+   },
+   "*": {
+    "ratio": 0.388,
+    "p_expand": 0.425,
+    "expand_tokens": 8123.8,
+    "expand_calls": 1.59,
+    "n": 40
+   }
+  },
+  "m3_delegate": {
+   "doc": {
+    "ratio": 0.0509,
+    "p_expand": 0.5152,
+    "expand_tokens": 14153.5,
+    "expand_calls": 1.35,
+    "n": 33
+   },
+   "log": {
+    "ratio": 0.1622,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 14
+   },
+   "*": {
+    "ratio": 0.0841,
+    "p_expand": 0.3617,
+    "expand_tokens": 14153.5,
+    "expand_calls": 1.35,
+    "n": 47
+   }
+  }
+ },
+ "native": {
+  "shell": {
+   "ratio": 0.0336,
+   "p_expand": 0.5641,
+   "expand_tokens": 24319.0,
+   "expand_calls": 1.95,
+   "n": 39
+  },
+  "*": {
+   "ratio": 0.0336,
+   "p_expand": 0.5641,
+   "expand_tokens": 24319.0,
+   "expand_calls": 1.95,
+   "n": 39
+  }
+ },
+ "worker_usd_per_token": 5.648e-07,
+ "worker_seconds": 26.1,
+ "remaining_calls": 3.42,
+ "source": "runs\\full-cc\\prism.sqlite, runs\\pilot-20261013\\prism.sqlite, runs\\pilot-20261014-logtriage\\prism.sqlite"
+}

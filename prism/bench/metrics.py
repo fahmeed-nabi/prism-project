@@ -10,11 +10,11 @@ import itertools
 import statistics
 from typing import Any
 
-from prism.core.store import Store
-
 # What Claude Code shows the model for an output it persisted natively: a ~2KB preview plus the
 # file path (chars/4). Savings on such outputs are measured against this, not the full file.
-NATIVE_PREVIEW_TOKENS = 575
+from prism.adapters.claude_code.hook import NATIVE_PREVIEW_TOKENS
+from prism.core.store import Store
+
 MAX_GAP_S = 300  # well under the 5-minute cache TTL's worst case
 
 

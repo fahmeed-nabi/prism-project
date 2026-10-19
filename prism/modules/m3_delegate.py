@@ -82,6 +82,7 @@ def content_class(call: ToolCall, text: str) -> str:
 class Delegate(PrismModule):
     name = "m3_delegate"
     requires = frozenset({Capability.TOOL_OUTPUT_REWRITE})
+    planner_role = "transform"
     defaults = {
         "variant": "task_class",  # task_class | lines
         "min_lines": 350,  # shunt's fixed threshold (baseline)
@@ -126,6 +127,9 @@ class Delegate(PrismModule):
         if self.worker_backend not in ("api", "claude_cli"):
             raise ValueError(f"m3_delegate: unknown worker_backend {self.worker_backend!r}")
         return self.worker_backend
+
+    def eligible(self, res: ToolResult, s: Session) -> bool:
+        return self.decide(res, s)[0]
 
     def _worker(self, s: Session, res: ToolResult, desc: str) -> tuple[str, float]:
         lines = res.text.splitlines()
