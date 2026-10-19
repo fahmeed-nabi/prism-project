@@ -105,6 +105,7 @@ def error_lines(text: str, cap: int) -> list[str]:
 class PDOut(PrismModule):
     name = "m1b_pd_out"
     requires = frozenset({Capability.TOOL_OUTPUT_REWRITE})
+    planner_role = "transform"
     defaults = {
         "threshold_tokens": 2000,
         "max_tier": 2,

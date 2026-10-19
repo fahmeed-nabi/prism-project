@@ -60,6 +60,15 @@ class PrismModule:
     def candidate_actions(self, ev: Event, s: Session) -> list[Action]:
         return []
 
+    # Output-rewriting modules the Planner arbitrates between (plan §6.2); others always chain.
+    planner_role: str = ""
+
+    def eligible(self, res: ToolResult, s: Session) -> bool:
+        """Would this module act on ``res``? (No side effects: the Planner asks before pricing.)"""
+        from prism.core.text import estimate_tokens
+
+        return estimate_tokens(res.text) >= self.params.get("threshold_tokens", 0)
+
     def describe(self) -> dict[str, Any]:
         return {"name": self.name, "requires": sorted(c.value for c in self.requires),
                 "params": self.params}

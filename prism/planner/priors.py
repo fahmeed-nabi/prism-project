@@ -1,0 +1,158 @@
+"""Measured inputs for the Planner's cost model (plan §6.3), calibrated from PrismBench runs.
+
+For every (module, content class) the modules acted on, from the shared store:
+  ratio          tokens after / tokens before the module's rewrite
+  p_expand       share of rewrites the agent later expanded or re-read
+  expand_tokens  tokens recovered per expanded rewrite
+  expand_calls   extra tool calls per expanded rewrite (each is one more main-model turn)
+plus, for outputs the harness persisted natively and Prism left alone, how often and how much
+the agent read the full output back, the worker model's cost per input token (M3), and the
+mean number of main-model calls still to come after a tool result (the horizon over which kept
+tokens are re-read from cache).
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from prism.core.store import Store
+from prism.core.types import ToolCall, classify_tool
+from prism.modules.m3_delegate import content_class
+
+DEFAULT_PATH = Path(__file__).with_name("priors_default.json")
+
+
+@dataclass
+class Prior:
+    ratio: float = 0.3
+    p_expand: float = 0.5
+    expand_tokens: float = 4000.0
+    expand_calls: float = 2.0
+    n: int = 0
+
+
+@dataclass
+class Priors:
+    options: dict[str, dict[str, Prior]] = field(default_factory=dict)  # module -> class -> prior
+    native: dict[str, Prior] = field(default_factory=dict)  # class -> leaving a persisted output
+    worker_usd_per_token: float = 0.3e-6
+    worker_seconds: float = 15.0
+    remaining_calls: float = 3.0
+    source: str = "defaults"
+
+    def get(self, module: str, cls: str) -> Prior:
+        by_cls = self.options.get(module, {})
+        return by_cls.get(cls) or by_cls.get("*") or Prior()
+
+    def get_native(self, cls: str) -> Prior:
+        return self.native.get(cls) or self.native.get("*") or Prior(ratio=1.0, p_expand=0.5)
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(json.dumps(asdict(self), indent=1), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> Priors:
+        p = Path(path) if path else DEFAULT_PATH
+        if not p.is_file():
+            return cls()
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return cls(options={m: {c: Prior(**v) for c, v in by.items()} for m, by in d["options"].items()},
+                   native={c: Prior(**v) for c, v in d["native"].items()},
+                   worker_usd_per_token=d["worker_usd_per_token"],
+                   worker_seconds=d.get("worker_seconds", 15.0),
+                   remaining_calls=d["remaining_calls"], source=d.get("source", str(p)))
+
+
+def call_from_source(source: str) -> ToolCall:
+    """Rebuild enough of a ToolCall from an artifact's source key to classify its content."""
+    prefix, _, rest = source.partition(":")
+    if prefix == "read":
+        return ToolCall("Read", {"file_path": rest}, "", "read")
+    if prefix == "shell":
+        return ToolCall("Bash", {"command": rest}, "", "shell")
+    return ToolCall(prefix, {}, "", classify_tool(prefix))
+
+
+def _summarize(rows: list[dict]) -> Prior:
+    expanded = [r for r in rows if r["debt_tokens"] > 0 or r["calls"] > 0]
+    return Prior(
+        ratio=round(statistics.fmean(r["after"] / r["before"] for r in rows), 4),
+        p_expand=round(len(expanded) / len(rows), 4),
+        expand_tokens=round(statistics.fmean(r["debt_tokens"] for r in expanded), 1) if expanded else 0.0,
+        expand_calls=round(statistics.fmean(r["calls"] for r in expanded), 2) if expanded else 0.0,
+        n=len(rows))
+
+
+def calibrate(stores: list[str | Path]) -> Priors:
+    """Build priors from every run in the given PrismBench stores (``prism.sqlite``)."""
+    by_option: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    by_native: dict[str, list[dict]] = defaultdict(list)
+    worker_usd = worker_tokens = 0.0
+    worker_ms: list[float] = []
+    remaining: list[int] = []
+    for path in stores:
+        st = Store(Path(path))
+        for (run_id,) in st._conn().execute("SELECT run_id FROM runs").fetchall():
+            ev = st.events(run_id)
+            reqs = [r for r in st.requests(run_id) if r["status"] == 200]
+            mains = sorted(r["ts"] for r in reqs if r["role"] == "main")
+            worker_usd += sum(r["cost_usd"] or 0 for r in reqs if r["role"] == "worker")
+            results = {e["data"].get("call_id"): e for e in ev if e["kind"] == "tool_result"}
+            for e in results.values():
+                remaining.append(sum(1 for t in mains if t > e["ts"]))
+            # recovery per ref: expand events (prism_expand) and re-reads of the same content
+            calls: dict[str, int] = defaultdict(int)
+            debt: dict[str, float] = defaultdict(float)
+            for e in ev:
+                if e["kind"] == "expand":
+                    calls[e["data"]["ref"]] += 1
+                    debt[e["data"]["ref"]] += e["data"].get("tokens") or 0
+                elif e["kind"] == "reread":
+                    toks = (results.get(e["data"].get("call_id"), {}).get("data") or {}).get("tokens") or 0
+                    for ref in e["data"].get("refs", []):
+                        calls[ref] += 1
+                        debt[ref] += toks
+            for e in ev:
+                if e["kind"] != "transform" or not e["data"].get("tokens_before"):
+                    continue
+                d, ref = e["data"], e["data"].get("ref")
+                art = st.get_artifact(ref) if ref else None
+                cls = d.get("content_class") if e["module"] == "m3_delegate" else None
+                if cls is None:
+                    cls = content_class(call_from_source(art["source"]), art["content"]) if art else "other"
+                if e["module"] == "m3_delegate":
+                    worker_tokens += d["tokens_before"]
+                    if d.get("worker_ms"):
+                        worker_ms.append(d["worker_ms"])
+                by_option[(e["module"], cls)].append({
+                    "before": d["tokens_before"], "after": d["tokens_after"],
+                    "debt_tokens": debt.get(ref, 0.0), "calls": calls.get(ref, 0)})
+            # native offload left alone: did the agent read the persisted file back?
+            native_reads = [e for e in ev if e["kind"] == "native_expand"]
+            transformed = {e["data"].get("call_id") for e in ev if e["kind"] == "transform"}
+            for cid, e in results.items():
+                if not e["data"].get("native_persisted") or cid in transformed:
+                    continue
+                later = [n for n in native_reads if n["ts"] > e["ts"]]
+                toks = sum((results.get(n["data"].get("call_id"), {}).get("data") or {}).get("tokens") or 0
+                           for n in later)
+                by_native[e["data"].get("tool_kind") or "*"].append({
+                    "before": max(e["data"].get("tokens") or 1, 1), "after": 575,
+                    "debt_tokens": toks, "calls": len(later)})
+    options: dict[str, dict[str, Prior]] = defaultdict(dict)
+    for (module, cls), rows in by_option.items():
+        options[module][cls] = _summarize(rows)
+    for module in {m for m, _ in by_option}:
+        options[module]["*"] = _summarize([r for (m, _), rs in by_option.items() if m == module for r in rs])
+    native = {k: _summarize(v) for k, v in by_native.items()}
+    if by_native:
+        native["*"] = _summarize([r for rs in by_native.values() for r in rs])
+    return Priors(options=dict(options), native=native,
+                  worker_usd_per_token=round(worker_usd / worker_tokens, 10) if worker_tokens else 0.3e-6,
+                  worker_seconds=round(statistics.fmean(worker_ms) / 1000, 1) if worker_ms else 15.0,
+                  remaining_calls=round(statistics.fmean(remaining), 2) if remaining else 3.0,
+                  source=", ".join(str(s) for s in stores))

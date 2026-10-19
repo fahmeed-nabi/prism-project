@@ -49,6 +49,7 @@ from prism.core.text import estimate_tokens
 from prism.core.types import DecisionKind, ToolCall, ToolResult, classify_tool
 
 PERSISTED_KEYS = ("persistedOutputPath", "persistedOutputSize")
+NATIVE_PREVIEW_TOKENS = 575  # the ~2KB <persisted-output> preview plus the file path (chars/4)
 _NATIVE_RESULTS_RE = re.compile(r"[\\/]tool-results[\\/]")
 WRAP_SUFFIX = '\n__prism_rc=$?; echo "[exit code: $__prism_rc]"'
 _EXIT_LINE_RE = re.compile(r"\n?\[exit code: (-?\d+)\]\s*$")
@@ -144,7 +145,8 @@ def _post(rt: Runtime, call: ToolCall, resp: Any) -> dict[str, Any] | None:
     if text is None:
         return None
     body, exit_line = split_exit_line(text) if call.tool == "Bash" else (text, "")
-    out = rt.on_tool_result(ToolResult(call, body, raw=resp))
+    meta = {"native_visible_tokens": NATIVE_PREVIEW_TOKENS} if persisted else {}
+    out = rt.on_tool_result(ToolResult(call, body, raw=resp, meta=meta))
     if out is None or out.text == body:
         return None  # untouched: Claude Code shows its own rendering (incl. native preview)
     new_text = out.text + ("\n" + exit_line if exit_line else "")

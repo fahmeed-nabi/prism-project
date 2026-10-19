@@ -28,13 +28,15 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "C1a_router": M1A,
     "C2_masking": M2,
     "C3_delegate": M3,
-    # C7 (Planner) lands in the Nov milestone.
     "C4_offload": M4,
     "C5_cache": M5,
     # Naive stack: everything on, config order = dispatch order. M5 first so pointers win on
     # repeats; M3 claims data/log/doc outputs, M1b the rest, before M4 sees them (first
     # claimant wins).
     "C6_stack": {**M1A, **M5, **M3, **M1B, **M4, **M2},
+    # Planner v1: the same output modules, one priced choice per output. M5 is left out (never
+    # significant, F23), and tasks with MCP tools use native tool search instead of M1a (F12).
+    "C7_planner": {**M3, **M1B, **M4},
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -55,8 +57,12 @@ ADAPTER_OPTIONS: dict[str, dict[str, Any]] = {
 }
 
 
+PLANNER: dict[str, dict[str, Any]] = {"C7_planner": {"enabled": True}}
+
+
 def config_for(condition: str) -> dict[str, Any]:
     if condition not in CONDITIONS:
         raise KeyError(f"unknown condition {condition!r}; known: {sorted(CONDITIONS)}")
     return {"prism": {"name": condition}, "modules": CONDITIONS[condition],
-            "adapters": ADAPTER_OPTIONS.get(condition, {})}
+            "adapters": ADAPTER_OPTIONS.get(condition, {}),
+            "planner": PLANNER.get(condition, {})}

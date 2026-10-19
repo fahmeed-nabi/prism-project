@@ -93,6 +93,7 @@ def headroom_compress(text: str, call_desc: str, model: str) -> str:
 class Offload(PrismModule):
     name = "m4_offload"
     requires = frozenset({Capability.TOOL_OUTPUT_REWRITE})
+    planner_role = "transform"
     defaults = {
         "variant": "headroom",  # truncate | dedupe | headroom
         "threshold_tokens": 2000,
