@@ -53,6 +53,11 @@ def _capabilities(args: argparse.Namespace) -> int:
     for n in names:
         cells = ["ok" if not matrix[p][n] else "no: " + ",".join(matrix[p][n]) for p in PROFILES]
         print(f"{n:<{width}}  " + "  ".join(f"{c:<12}" for c in cells))
+    print("\nnative features that overlap a module (per-module policy: native = combine|defer|override)")
+    for prof in PROFILES.values():
+        for f in prof.native:
+            how = f"off via {f.disable}" if f.disable else "cannot be turned off"
+            print(f"  {prof.name:<12} {f.overlaps:<16} {f.name} [{how}]")
     return 0
 
 

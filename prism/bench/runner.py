@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from prism.adapters.base import native_overrides
 from prism.adapters.claude_code import launch as cc_launch
 from prism.adapters.pi import launch as pi_launch
 from prism.bench.conditions import config_for
@@ -137,10 +138,14 @@ class Bench:
         base = f"http://127.0.0.1:{port}"
         if spec.harness not in task.harnesses:
             raise ValueError(f"task {task.id} does not support harness {spec.harness}")
+        overrides, manual = native_overrides(config["modules"], spec.harness)
+        for item in manual:  # cannot be switched off: the run reports the combination
+            self.store.log_event(run_id, "native_override_unavailable", "", feature=item)
         if spec.harness == "claude_code":
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key,
-                                        extra=config["adapters"].get("claude_code", {}).get("env"))
+                                        extra={**config["adapters"].get("claude_code", {}).get("env", {}),
+                                               **overrides})
             cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns,
                                     servers=task.mcp_servers(),
                                     router=router_enabled(config["modules"]))

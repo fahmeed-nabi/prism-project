@@ -35,6 +35,10 @@ CLAUDE_CODE = AdapterProfile(
     native=(
         NativeFeature("auto-compaction", "m2_masking", "DISABLE_AUTO_COMPACT=1"),
         NativeFeature("tool search (deferred MCP schemas)", "m1a_tool_router", "ENABLE_TOOL_SEARCH=false"),
+        NativeFeature("large-output offload (>30K chars persisted, ~2KB preview)", "m4_offload", ""),
+        NativeFeature("failed-command output truncation", "m1b_pd_out", ""),
+        NativeFeature("subagents (Task tool: a fresh context on the same model)", "m3_delegate",
+                      "--disallowedTools Task"),
     ),
     fidelity={
         C.TOOL_SHORT_CIRCUIT.value: "PreToolUse deny + reason: the model sees the answer as a tool error",
@@ -70,6 +74,41 @@ PROXY_ONLY = AdapterProfile(
 )
 
 PROFILES = {p.name: p for p in (CLAUDE_CODE, PI, PROXY_ONLY)}
+
+# What a module does when the harness already has an overlapping native feature (plan §5.5).
+#   combine   run both; the native feature is part of the baseline and the run reports the pair
+#   defer     keep the native feature, do not load the module
+#   override  turn the native feature off (when the harness allows it) and run the module
+NATIVE_POLICIES = ("combine", "defer", "override")
+
+
+def native_overlaps(harness: str, module: str) -> list[NativeFeature]:
+    prof = PROFILES.get(harness)
+    return [f for f in prof.native if f.overlaps == module] if prof else []
+
+
+def native_policy(params: dict) -> str:
+    policy = params.get("native", "combine")
+    if policy not in NATIVE_POLICIES:
+        raise ValueError(f"native policy must be one of {NATIVE_POLICIES}, got {policy!r}")
+    return policy
+
+
+def native_overrides(modules: dict[str, dict], harness: str) -> tuple[dict[str, str], list[str]]:
+    """Environment that turns off the native features overridden by ``modules``, plus the
+    features that cannot be turned off this way (those runs report the combination)."""
+    env: dict[str, str] = {}
+    manual: list[str] = []
+    for name, params in modules.items():
+        if not params.get("enabled", True) or native_policy(params) != "override":
+            continue
+        for f in native_overlaps(harness, name):
+            key, sep, value = f.disable.partition("=")
+            if sep and key.isupper():
+                env[key] = value
+            else:
+                manual.append(f"{name}: {f.name}" + (f" ({f.disable})" if f.disable else ""))
+    return env, manual
 
 
 def capability_matrix(module_names: list[str]) -> dict[str, dict[str, list[str]]]:

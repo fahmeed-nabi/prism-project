@@ -14,6 +14,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from prism.adapters.base import native_overlaps, native_policy
 from prism.core.module import REGISTRY, PrismModule
 from prism.core.session import Session
 from prism.core.types import (
@@ -85,6 +86,7 @@ class Runtime:
     capabilities: frozenset[Capability]
     modules: list[PrismModule] = field(default_factory=list)
     unavailable: list[Unavailable] = field(default_factory=list)
+    deferred: list[tuple[str, list[str]]] = field(default_factory=list)  # (module, native features)
 
     @classmethod
     def build(cls, session: Session, capabilities: frozenset[Capability] | set[Capability],
@@ -105,13 +107,20 @@ class Runtime:
             if missing:
                 rt.unavailable.append(Unavailable(name, missing))
                 continue
-            rt.modules.append(mod_cls(**{k: v for k, v in params.items() if k != "enabled"}))
+            overlap = native_overlaps(session.harness, name)
+            if overlap and native_policy(params) == "defer":
+                rt.deferred.append((name, [f.name for f in overlap]))
+                continue
+            rt.modules.append(mod_cls(**{k: v for k, v in params.items()
+                                         if k not in ("enabled", "native")}))
         return rt
 
     def report_unavailable(self) -> None:
         for u in self.unavailable:
             self.session.log("module_unavailable", u.module, missing=u.missing,
                              harness=self.session.harness)
+        for name, features in self.deferred:
+            self.session.log("module_deferred", name, native=features, harness=self.session.harness)
 
     # -- dispatch ---------------------------------------------------------------------------
     def on_request(self, req: ModelRequest) -> tuple[ModelRequest, list[str]]:
