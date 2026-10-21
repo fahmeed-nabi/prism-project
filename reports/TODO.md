@@ -102,7 +102,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] **Checkpoint talk slides** (Oct 26–30): 8-slide, 5-minute deck with speaker notes; proposal feedback mapped ([checkpoints/2026-10-18-checkpoint-talk.md](checkpoints/2026-10-18-checkpoint-talk.md))
 - [ ] Rehearse the talk to 5:00; share the deck link if it is submitted
 - [x] Live dashboard / checkpoint demo (`prism demo live|replay`): one task with and without Prism side by side, with running cost, peak context, tool calls, Planner decisions and priced options, a cost chart and the outcome; replay of recorded runs as the fallback
-- [ ] Demo rehearsal: record the replay runs (`runs/demo-recorded`), time the 4-minute script, test on the presentation laptop and projector resolution
+- [x] Demo replay runs recorded (`runs/demo-recorded`: 3 pairs on `diff_review`, all correct, −27% / −41% / −52%); benchmark view (key 2) with all runs and the module × harness map; [runbook and script](checkpoints/2026-10-21-demo.md); layout checked at 1600×900 and 1280×720
+- [ ] Rehearse the 4-minute script aloud with the replay; check the room's projector
 - [ ] Final report
 - [ ] Final presentation + live demo
 - [ ] Results dataset release (configs + results.jsonl + task digests)
