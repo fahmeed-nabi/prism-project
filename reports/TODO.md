@@ -40,7 +40,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
 - [x] **Planner v1 (C7)** (`prism/planner/`): §6.3 myopic cost model (keep tokens + action cost + expected recovery debt), priors per (module, content class) measured from 237 live runs (`prism planner calibrate`), prices and cache TTL from the run's telemetry, native-aware "leave" (reproduces the matrix routing rules), native tool search on MCP tasks. Every decision logged as a `plan` event
 - [x] **Planner analysis** ([results](results/2026-10-19-planner-v1.md), F24–F28): significant savings on all five output-heavy tasks, but on average a tie with the naive stack (−33% vs. −31%; hindsight best −44%); decision audit of all 44 decisions; LOTO over all of them (v1 16/44, v2 25/44 with every change → leave)
-- [ ] **Fix the debt term (F25)**: leaving an output is never charged for re-reads, so delegation is overcharged (C7 trails M3 alone by 21–26 points on doc_qa and diff_review). Log tool arguments in `tool_call` events; measure leave's re-read rate per class and charge modules only the excess; consider priors calibrated on end-to-end outcomes per (module, class)
+- [ ] **Fix the debt term (F25, confirmed out of sample by F29)**: leaving an output is never charged for re-reads, so delegation is overcharged (C7 trails M3 alone by 21–26 points on doc_qa and diff_review, and leaves every `sla_credit` document alone where M3 saves 34%). `tool_call` events now record targets (done 2026-10-21); next: measure leave's re-read rate per class and charge modules only the excess; consider priors calibrated on end-to-end outcomes per (module, class)
+- [ ] **Price correctness (F30)**: M1b/M4/stack answered wrong in 3 of 15 `sla_credit` runs (baseline and M3: 0 of 10). Add a per-(module, class) failure rate to the cost model and a recovery-failure metric to the report
 - [ ] Report: a Planner-action column, so cells with no decisions behind them are flagged (F27)
 - [x] **Decision replay** (`prism planner replay`): prices logged decisions again under other priors, including leave-one-task-out (LOTO). v1 holds 19/19 in-sample but only 7/19 out of sample, and 8 of the 12 changes act on borrowed beliefs (e.g. M1b on docs, the worst option on doc_qa): each content class was measured on essentially one task
 - [x] **Planner v2 (C8)**, all options off by default so C7 stays v1:
@@ -50,7 +51,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
   - replay: 17/19 in-sample (both changes are M3 on a read-back → leave); 11/19 LOTO with every change → leave (no borrowed-belief actions)
 - [x] A second task per content class, so savings can transfer out of sample (LOTO fell back to leave on log, doc and read-back outputs): `lock_leak` (log), `sla_credit` (doc, three documents), `api_changes` (diff); answers and decoys verified in tests
 - [x] Report: subagent use per cell and deltas among runs without subagents (repo_qa's cost is bimodal on the agent's own choice to spawn one); `--baseline C0_recheck`
-- [~] New tasks with C0, C1, C3, C4, C6, C7, C8 (105 runs; scheduled 2026-10-19 16:05 into `runs/full-cc`). Both Planners' priors exclude them, so C7/C8 there are out of sample. `priors_v2.json` recalibrated on all 290 earlier runs
+- [x] New tasks with C0, C1, C3, C4, C6, C7, C8: 105/105 runs, Oct 19–20 ([results](results/2026-10-21-new-tasks.md), F29–F31). Neither Planner saves significantly out of sample; M3 alone does on two of three tasks
 - [ ] C8 + a same-time baseline on the original tasks: held until the F25 fix (replay already predicts more "leave" decisions there)
 - [ ] Planner v2 candidates left: per-class native priors (log tool args)
 
@@ -100,7 +101,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] Results pages: dry runs, M1a probe, calibration, pilot
 - [x] **Checkpoint talk slides** (Oct 26–30): 8-slide, 5-minute deck with speaker notes; proposal feedback mapped ([checkpoints/2026-10-18-checkpoint-talk.md](checkpoints/2026-10-18-checkpoint-talk.md))
 - [ ] Rehearse the talk to 5:00; share the deck link if it is submitted
-- [ ] Live dashboard: baseline vs. Planner side by side with running $, cache hit, debt (plan §10)
+- [x] Live dashboard / checkpoint demo (`prism demo live|replay`): one task with and without Prism side by side, with running cost, peak context, tool calls, Planner decisions and priced options, a cost chart and the outcome; replay of recorded runs as the fallback
+- [ ] Demo rehearsal: record the replay runs (`runs/demo-recorded`), time the 4-minute script, test on the presentation laptop and projector resolution
 - [ ] Final report
 - [ ] Final presentation + live demo
 - [ ] Results dataset release (configs + results.jsonl + task digests)
