@@ -56,7 +56,8 @@ def handle(msg: dict[str, Any], session: Session | None = None) -> dict[str, Any
     rt = Runtime.build(s, PI.capabilities, layer="tool")
 
     if event == "tool_call":
-        s.log("tool_call", "", tool=tool, call_id=call.call_id, tool_kind=call.kind)
+        s.log("tool_call", "", tool=tool, call_id=call.call_id, tool_kind=call.kind,
+              target=call.target())
         if reads_back(s, call):
             s.log("native_expand", "native_persist", tool=tool, call_id=call.call_id)
         d = rt.on_tool_call(call)

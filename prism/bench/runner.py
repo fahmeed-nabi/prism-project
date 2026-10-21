@@ -200,6 +200,8 @@ class Bench:
         }
         with open(self.out / "results.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
+        self.store.log_event(run_id, "run_end", "", success=check.success, detail=check.detail,
+                             aborted=aborted, wall_s=round(wall, 2), cost_usd=metrics["cost_usd"])
         return record
 
     def completed(self) -> set[tuple]:

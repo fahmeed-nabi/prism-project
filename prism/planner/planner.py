@@ -196,6 +196,8 @@ class Planner:
         for o in self.ranked(opts):
             if not o.module:
                 break
+            # applying can take a while (M3's worker call); the decision itself is made now
+            s.log("plan_apply", o.module, call_id=res.call.call_id, cost_usd=round(o.cost, 5))
             out = by_name[o.module].on_tool_result(res, s)
             if out is not None:
                 chosen = o.module

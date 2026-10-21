@@ -1,0 +1,138 @@
+"""The side-by-side demo: what the page shows at time t, replay selection, the HTTP surface."""
+
+import json
+import time
+import urllib.request
+
+import pytest
+
+from prism.adapters.claude_code.hook import handle
+from prism.demo.feed import snapshot
+from prism.demo.server import Demo, make_server
+
+
+def _run(store, run_id, t0):
+    store.register_run(run_id, config={}, meta={})
+    store._conn().execute("UPDATE runs SET created=? WHERE run_id=?", (t0, run_id))
+
+
+def _req(store, run_id, ts, role="main", cost=0.01, ctx=30_000):
+    store.log_request(run_id, role=role, model="claude-haiku-5-5" if role == "worker" else "claude-sonnet-4-6",
+                      status=200, input_tokens=3, cache_write_5m=0, cache_write_1h=0, cache_read=ctx,
+                      output_tokens=100, cost_usd=cost)
+    store._conn().execute("UPDATE requests SET ts=? WHERE id=(SELECT MAX(id) FROM requests)", (ts,))
+
+
+def _ev(store, run_id, ts, kind, module="", **data):
+    store.log_event(run_id, kind, module, **data)
+    store._conn().execute("UPDATE events SET ts=? WHERE id=(SELECT MAX(id) FROM events)", (ts,))
+
+
+@pytest.fixture
+def recorded(store):
+    """A Prism run: a read, the Planner delegates it (worker takes 30 s), the agent finishes."""
+    t0 = 1000.0
+    rid = "doc_qa.C7_planner.claude_code.r0.aaaaaa"
+    _run(store, rid, t0)
+    _req(store, rid, t0 + 5)
+    _ev(store, rid, t0 + 6, "tool_call", tool="Read", call_id="c1", target="/w/handbook.md")
+    _ev(store, rid, t0 + 8, "tool_result", tool="Read", call_id="c1", tokens=23_000)
+    _ev(store, rid, t0 + 8.1, "plan_apply", "m3_delegate", call_id="c1", cost_usd=0.09)
+    _req(store, rid, t0 + 38, role="worker", cost=0.012)
+    _ev(store, rid, t0 + 38.1, "transform", "m3_delegate", call_id="c1", tokens_before=23_000,
+        tokens_after=900)
+    _ev(store, rid, t0 + 38.2, "plan", "m3_delegate", call_id="c1", tool="Read", chosen="m3_delegate",
+        tokens=23_000, content_class="doc",
+        options=[{"module": "leave", "cost_usd": 0.16}, {"module": "m3_delegate", "cost_usd": 0.09}])
+    _req(store, rid, t0 + 45, cost=0.02, ctx=12_000)
+    _ev(store, rid, t0 + 50, "run_end", success=True, detail="ok", cost_usd=0.042)
+    return rid
+
+
+def test_snapshot_reveals_only_what_happened_by_t(store, recorded):
+    early = snapshot(store, recorded, 20)
+    assert early["calls"] == 1 and early["cost"] == pytest.approx(0.01) and early["end"] is None
+    kinds = [i["type"] for i in early["items"]]
+    assert kinds == ["tool", "pending"]  # decided, the worker is still reading
+    assert early["items"][0]["target"] == "/w/handbook.md" and early["items"][0]["tokens"] == 23_000
+
+    done = snapshot(store, recorded, None)
+    assert [i["type"] for i in done["items"]] == ["tool", "plan", "transform"]
+    plan, transform = done["items"][1], done["items"][2]
+    assert plan["t"] < transform["t"] and plan["options"][0]["module"] == "m3_delegate"
+    assert transform["worker"]["cost"] == pytest.approx(0.012)  # the worker's cost on the rewrite
+    assert done["context"] == 30_003 and done["end"]["success"]  # peak, not last
+    assert done["cost"] == pytest.approx(0.042)
+
+
+def test_runs_recorded_before_run_end_finish_at_their_wall_time(store):
+    rid = "doc_qa.C0_recheck.claude_code.r0.bbbbbb"
+    _run(store, rid, 2000.0)
+    _req(store, rid, 2010.0)
+    record = {"wall_s": 30.0, "success": True, "check_detail": "ok", "metrics": {"cost_usd": 0.01}}
+    assert snapshot(store, rid, 20, record)["end"] is None
+    assert snapshot(store, rid, 40, record)["end"]["success"]
+
+
+def _results(tmp_path, rows):
+    (tmp_path / "results.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+
+
+def test_replay_picks_the_typical_rep(tmp_path, store):
+    rows = []
+    # Prism costs 0.20, 0.25, 0.30, 0.40, 0.90 across reps: the median run is r1, not the cheapest
+    for rep, (base, prism) in enumerate([(0.5, 0.20), (0.5, 0.30), (0.5, 0.25), (0.5, 0.90), (0.5, 0.40)]):
+        for cond, cost in (("C0_recheck", base), ("C7_planner", prism)):
+            rows.append({"run_id": f"diff_review.{cond}.claude_code.r{rep}.x", "task": "diff_review",
+                         "condition": cond, "rep": rep, "aborted": None, "metrics": {"cost_usd": cost}})
+    _results(tmp_path, rows)
+    demo = Demo.replay(tmp_path, "diff_review", ["C0_recheck", "C7_planner"])
+    assert demo.run_ids == ["diff_review.C0_recheck.claude_code.r1.x", "diff_review.C7_planner.claude_code.r1.x"]
+    assert Demo.replay(tmp_path, "diff_review", ["C0_recheck", "C7_planner"], rep=0).run_ids[1].endswith("r0.x")
+    with pytest.raises(ValueError):
+        Demo.replay(tmp_path, "diff_review", ["C0_recheck", "C6_stack"], rep=0)
+
+
+def test_server_starts_and_resets_a_replay(tmp_path, store, recorded):
+    _results(tmp_path, [{"run_id": recorded, "task": "doc_qa", "condition": "C7_planner", "rep": 0,
+                         "aborted": None, "wall_s": 50, "success": True, "metrics": {"cost_usd": 0.042}}])
+    demo = Demo("doc_qa", ["C7_planner"], store, "replay", [recorded], speed=1000.0)
+    server = make_server(demo, port=0)
+    import threading
+
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        def get(path):
+            return json.loads(urllib.request.urlopen(url + path, timeout=5).read())
+
+        assert not get("/state")["started"]
+        assert b"Prism" in urllib.request.urlopen(url + "/", timeout=5).read()
+        urllib.request.urlopen(urllib.request.Request(url + "/start", method="POST"), timeout=5)
+        time.sleep(0.2)
+        st = get("/state")
+        assert st["started"] and st["lanes"][0]["label"] == "Claude Code + Prism"
+        assert st["lanes"][0]["end"]["success"]  # 1000x: the whole run has played
+        urllib.request.urlopen(urllib.request.Request(url + "/reset", method="POST"), timeout=5)
+        assert not get("/state")["started"]
+    finally:
+        server.shutdown()
+
+
+def test_hook_logs_the_call_target(make_session):
+    s = make_session()
+    handle({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "t1", "cwd": ".",
+            "session_id": "s", "transcript_path": "",
+            "tool_input": {"file_path": "/w/handbook.md", "offset": 200, "limit": 50}}, s)
+    assert s.store.events(s.run_id, "tool_call")[0]["data"]["target"] == "/w/handbook.md [lines 200+50]"
+
+
+@pytest.mark.e2e
+def test_live_demo_on_the_mock_upstream(tmp_path):
+    demo = Demo.live(tmp_path / "out", "log_triage", ["C0_baseline", "C7_planner"], mock=True)
+    demo.start()
+    for th in demo.threads:
+        th.join(timeout=300)
+    st = demo.state()
+    assert not st["errors"] and all(lane["end"] and lane["end"]["success"] for lane in st["lanes"])
+    assert [lane["label"] for lane in st["lanes"]] == ["Claude Code", "Claude Code + Prism"]

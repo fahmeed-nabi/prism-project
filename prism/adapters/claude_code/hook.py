@@ -120,7 +120,8 @@ def from_text(tool: str, resp: Any, text: str) -> Any:
 
 def _pre(rt: Runtime, call: ToolCall) -> dict[str, Any] | None:
     s = rt.session
-    s.log("tool_call", "", tool=call.tool, call_id=call.call_id, tool_kind=call.kind)
+    s.log("tool_call", "", tool=call.tool, call_id=call.call_id, tool_kind=call.kind,
+          target=call.target())
     if reads_back(s, call, _NATIVE_RESULTS_RE):
         s.log("native_expand", "native_persist", tool=call.tool, call_id=call.call_id)
     d = rt.on_tool_call(call)

@@ -45,6 +45,16 @@ class ToolCall:
     call_id: str = ""
     kind: str = ""  # normalized kind: "shell" | "read" | "search" | "write" | "mcp" | "other"
 
+    def target(self, limit: int = 300) -> str:
+        """What the call acts on (command, path or pattern, plus a read's line window), for
+        telemetry: re-reads of the same target become measurable, and the demo shows it."""
+        a = self.args
+        t = str(a.get("command") or a.get("file_path") or a.get("path") or a.get("pattern")
+                or a.get("query") or a.get("description") or "").replace("\n", " ")
+        if a.get("offset") or a.get("limit"):
+            t += f" [lines {a.get('offset') or 1}+{a.get('limit') or ''}]"
+        return t if len(t) <= limit else t[: limit - 3] + "..."
+
 
 @dataclass
 class ToolResult:
