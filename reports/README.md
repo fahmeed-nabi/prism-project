@@ -31,6 +31,7 @@ This directory tracks Prism's progress against the CS 6501 project milestones. I
 
 - [2026-10-13: Foundation](checkpoints/2026-10-13-foundation.md). Core library, gateway, four modules, Claude Code adapter, PrismBench runner, and an offline dry run. Findings F1–F5: Claude Code's native output offloading; model-specific cache-read pricing vs. the masking break-even; failed tool calls and the exit-code wrapper; task design; measurement bugs fixed.
 - [2026-10-13 (part 2): Second harness, M3, M1a, extensibility](checkpoints/2026-10-13-second-harness.md). The Pi adapter (same module, same config, byte-identical output in both harnesses), M3 delegation, the M1a router + many-tool task, plugins and the add-a-module walkthrough. Findings F6–F9: Claude Code native tool search vs. the stable router; Pi's native truncation and failed-call rewriting; the harnesses don't share the newest models; module value depends on the harness.
+- [2026-10-21: Checkpoint demo](checkpoints/2026-10-21-demo.md). The 4-minute demo that replaces the slides: `prism demo` (one task with and without Prism, then all runs and the harness map), the timed script, the pre-talk checklist and likely questions.
 - [2026-10-18: Checkpoint talk](checkpoints/2026-10-18-checkpoint-talk.md). The 5-minute deck, its timing, and where each piece of proposal feedback is addressed (running example, native-feature policy, architecture graph, Problem #1 scope).
 
 ## Results

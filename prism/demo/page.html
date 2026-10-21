@@ -67,7 +67,44 @@ svg { width: 100%; height: clamp(120px, 20vh, 220px); display: block; }
 .ready p { color: var(--muted); font-size: 18px; line-height: 1.45; }
 .ready button { font: inherit; font-size: 20px; font-weight: 650; padding: 12px 28px; border-radius: 12px; border: 0;
                 background: var(--prism); color: #fff; cursor: pointer; }
-.hidden { display: none; }
+.hidden { display: none !important; }
+.tabs { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+.tabs button { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
+               background: var(--panel); color: var(--muted); cursor: pointer; }
+.tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+#bench { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; min-height: 0; grid-row: 2 / 4; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; min-height: 0; overflow: hidden; }
+.panel h2 { margin: 0 0 4px; font-size: clamp(18px, 1.5vw, 24px); }
+.panel .note { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+.group { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.trow { display: grid; grid-template-columns: 12.5em 1fr; gap: 12px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.tname { font-weight: 600; font-size: clamp(13px, 1vw, 16px); line-height: 1.2; }
+.bars { display: grid; gap: 3px; }
+.brow { display: grid; grid-template-columns: 1fr 11.5em; align-items: center; gap: 8px; font-size: 13px; }
+.track { position: relative; height: 15px; }
+.track .zero { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .55; }
+.track .b { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.b.planner { background: var(--prism); } .b.stack { background: var(--base); } .b.best { background: #A5B4CB; }
+.b.ns { opacity: .35; }
+.bval { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bval b { color: var(--ink); }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+table.cap { border-collapse: collapse; width: 100%; font-size: clamp(13px, .95vw, 15px); }
+table.cap th, table.cap td { padding: 6px 6px; border-top: 1px solid var(--line); text-align: center; }
+table.cap th:first-child, table.cap td:first-child { text-align: left; }
+table.cap th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-top: 0; }
+.yes { color: var(--ok); font-weight: 700; } .no { color: var(--muted); }
+ul.native { margin: 8px 0 0; padding-left: 18px; font-size: clamp(13px, .95vw, 15px); line-height: 1.45; }
+@media (max-height: 820px) {  /* 720p projectors */
+  body { padding: 12px 18px; gap: 10px; }
+  .panel { padding: 10px 16px; } .panel .note { margin-bottom: 4px; font-size: 13px; }
+  .trow { padding: 2px 0; } .bars { gap: 2px; } .track { height: 10px; } .brow { font-size: 12px; }
+  .group { margin: 6px 0 2px; } .tname { font-size: 13px; }
+  table.cap th, table.cap td { padding: 3px 6px; } table.cap { font-size: 13px; }
+  ul.native { font-size: 12.5px; line-height: 1.3; margin-top: 4px; }
+  .panel h2 { font-size: 18px; }
+}
 .errors { color: var(--bad); font-size: 14px; }
 </style>
 </head>
@@ -77,8 +114,29 @@ svg { width: 100%; height: clamp(120px, 20vh, 220px); display: block; }
     <h1 id="title">Prism</h1>
     <div class="sub" id="sub">Same task · same model · same agent (Claude Code)</div>
   </div>
-  <div class="clock"><span class="chip" id="mode">REPLAY</span><div class="t" id="clock">0:00</div></div>
+  <div class="clock">
+    <div class="tabs"><button id="tab1" class="on">1 · This run</button><button id="tab2">2 · All runs</button></div>
+    <span class="chip" id="mode">REPLAY</span><div class="t" id="clock">0:00</div>
+  </div>
 </header>
+<section id="bench" class="hidden">
+  <div class="panel">
+    <h2 id="bench-title">Cost vs. the unmodified harness, every task</h2>
+    <div class="note">Paired change in API-equivalent cost, 5 runs per bar; faded = not significant (95% CI includes 0).</div>
+    <div id="bench-rows"></div>
+    <div class="legend"><span><i style="background:var(--prism)"></i>Prism Planner</span>
+      <span><i style="background:var(--base)"></i>all modules stacked</span>
+      <span><i style="background:#A5B4CB"></i>best single module (known only in hindsight)</span></div>
+  </div>
+  <div class="panel">
+    <h2>Same modules, any harness</h2>
+    <div class="note">Each module declares what it needs; each adapter declares what its harness exposes. A module loads wherever its needs are met.</div>
+    <table class="cap" id="cap"></table>
+    <h2 style="margin-top:16px">When the harness already does it</h2>
+    <div class="note">Per module: combine, defer to the harness, or override it. The Planner prices the harness's own behavior as one of its options.</div>
+    <ul class="native" id="native"></ul>
+  </div>
+</section>
 <main id="lanes"></main>
 <footer>
   <div class="k">Cost so far (API-equivalent $)</div>
@@ -182,15 +240,17 @@ function chart(lanes, elapsed) {
 async function tick() {
   let st;
   try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
-  $("title").textContent = st.title;
+  $("title").textContent = view === 2 ? "Prism: one context-optimization layer for any agent harness" : st.title;
   const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `Claude ${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
-  $("sub").textContent = `Same task · same model (${model}) · same agent (Claude Code)`;
+  $("sub").textContent = view === 2
+    ? "A gateway every harness can use, thin adapters for tool events, and a Planner that prices each choice"
+    : `Same task · same model (${model}) · same agent (Claude Code)`;
   $("mode").textContent = st.mode === "live" ? "LIVE" : `REPLAY${st.speed !== 1 ? " ×" + st.speed : ""}`;
-  $("mode").className = "chip" + (st.mode === "live" ? " live" : "");
+  $("mode").classList.toggle("live", st.mode === "live");
   const allDone = st.lanes.length && st.lanes.every((l) => l.end);
   const shownTime = allDone ? Math.max(...st.lanes.map((l) => l.end.t)) : st.elapsed;
   $("clock").textContent = clock(shownTime);
-  $("ready").classList.toggle("hidden", st.started);
+  $("ready").classList.toggle("hidden", st.started || view === 2);
   $("ready-title").textContent = st.title;
   $("ready-prompt").textContent = "The agent's instructions: " + st.prompt;
   $("lanes").innerHTML = st.lanes.map(lane).join("");
@@ -203,11 +263,65 @@ async function tick() {
   $("errors").textContent = (st.errors || []).join(" · ");
 }
 
+// -- view 2: every task, every harness ------------------------------------------------------------
+const TASK_NAMES = { suite_fix: "Fix bugs behind data-heavy tests", diff_review: "Review a 3,500-line diff",
+  doc_qa: "Price from a 40K-token handbook", bug_fix: "Fix a failing test suite", log_triage: "Triage an outage from logs",
+  sla_credit: "SLA credit from 3 documents", lock_leak: "Find a lock leak in logs", api_changes: "API changes between tags" };
+let view = 1, overview = null;
+
+function bar(cell, cls, lo, hi) {
+  if (!cell) return `<div class="brow"><div class="track"></div><div class="bval">not run</div></div>`;
+  const x = (v) => (v - lo) / (hi - lo) * 100, z = x(0), v = x(Math.max(lo, Math.min(hi, cell.pct)));
+  const left = Math.min(z, v), width = Math.abs(v - z);
+  const ok = cell.success < 1 ? ` · ${Math.round(cell.success * cell.n)}/${cell.n} correct` : "";
+  return `<div class="brow"><div class="track"><div class="zero" style="left:${z}%"></div>
+    <div class="b ${cls} ${cell.significant ? "" : "ns"}" style="left:${left}%;width:${Math.max(width, .4)}%"></div></div>
+    <div class="bval"><b>${cell.pct > 0 ? "+" : ""}${Math.round(cell.pct)}%</b>${cls === "best" ? " " + cell.label : ""}${cell.significant ? "" : " n.s."}${ok}</div></div>`;
+}
+
+function renderBench(o) {
+  const b = o.benchmark;
+  if (b) {
+    $("bench-title").textContent = `Cost vs. the unmodified harness: ${b.runs} live runs, ${b.tasks.length} tasks`;
+    let html = "", group = null;
+    for (const t of b.tasks) {
+      if (t.in_sample !== group) {
+        group = t.in_sample;
+        html += `<div class="group">${group ? "Tasks the Planner was calibrated on" : "New tasks it never saw (out of sample)"}</div>`;
+      }
+      html += `<div class="trow"><div class="tname">${TASK_NAMES[t.task] || t.task}</div><div class="bars">
+        ${bar(t.planner, "planner", -70, 30)}${bar(t.stack, "stack", -70, 30)}${bar(t.best, "best", -70, 30)}</div></div>`;
+    }
+    $("bench-rows").innerHTML = html;
+  }
+  const h = o.harness;
+  $("cap").innerHTML = `<tr><th>Module</th>${h.harnesses.map((x) => `<th>${esc(x.label)}</th>`).join("")}</tr>`
+    + h.modules.map((m) => `<tr><td>${esc(m.label)}</td>${h.harnesses.map((x) => m.support[x.name]
+      ? '<td class="yes">✓</td>' : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");
+  $("native").innerHTML = h.native.map((n) => `<li><b>${esc(n.harness)}</b>: ${esc(n.feature)} <span style="color:var(--muted)">↔ ${esc(n.module)}</span></li>`).join("");
+}
+
+async function setView(v) {
+  view = v;
+  $("tab1").classList.toggle("on", v === 1); $("tab2").classList.toggle("on", v === 2);
+  for (const id of ["lanes"]) $(id).classList.toggle("hidden", v !== 1);
+  document.querySelector("footer").classList.toggle("hidden", v !== 1);
+  $("bench").classList.toggle("hidden", v !== 2);
+  for (const id of ["mode", "clock"]) $(id).classList.toggle("hidden", v !== 1);
+  if (v === 2 && !overview) { overview = await (await fetch("/overview")).json(); renderBench(overview); }
+  tick();
+}
+if (location.hash === "#2") setView(2);
+
 const post = (p) => fetch(p, { method: "POST" }).then(tick);
 $("go").onclick = () => post("/start");
+$("tab1").onclick = () => setView(1);
+$("tab2").onclick = () => setView(2);
 document.addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); post("/start"); }
   if (e.key === "r" || e.key === "R") post("/reset");
+  if (e.key === "1") setView(1);
+  if (e.key === "2") setView(2);
 });
 tick();
 setInterval(tick, 400);

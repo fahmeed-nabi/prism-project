@@ -58,6 +58,15 @@ class Demo:
     started_at: float | None = None
     threads: list[threading.Thread] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    results: Path | None = None  # bench out dir for the benchmark view
+    _overview: dict[str, Any] | None = None
+
+    def overview(self) -> dict[str, Any]:
+        if self._overview is None:
+            from prism.demo.overview import overview
+
+            self._overview = overview(self.results)
+        return self._overview
 
     # -- control --------------------------------------------------------------------------------
     def start(self) -> None:
@@ -155,6 +164,8 @@ def make_server(demo: Demo, host: str = "127.0.0.1", port: int = 8800) -> Thread
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/state":
                 self._send(200, json.dumps(demo.state()).encode(), "application/json")
+            elif self.path == "/overview":
+                self._send(200, json.dumps(demo.overview()).encode(), "application/json")
             else:
                 self._send(404, b"not found", "text/plain")
 

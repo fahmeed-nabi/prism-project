@@ -129,6 +129,31 @@ def test_server_starts_and_resets_a_replay(tmp_path, store, recorded):
         server.shutdown()
 
 
+def test_overview_summarizes_every_task_and_harness(tmp_path):
+    from prism.demo.overview import overview
+
+    rows = []
+    for rep in range(3):
+        for cond, cost in (("C0_baseline", 1.0), ("C3_delegate", 0.5), ("C4_offload", 1.2),
+                           ("C6_stack", 0.9), ("C7_planner", 0.7 + rep * 0.01)):
+            rows.append({"run_id": f"doc_qa.{cond}.h.r{rep}", "task": "doc_qa", "harness": "claude_code",
+                         "condition": cond, "rep": rep, "success": True, "wall_s": 1,
+                         "harness_reported_cost_usd": None, "aborted": None,
+                         "metrics": {"cost_usd": cost, "cache_hit_rate": 0.9, "api_calls": 5, "subagents": 0,
+                                     "peak_context_tokens": 1, "local_tokens_saved": 0, "transforms": {},
+                                     "recovery_debt_tokens": 0, "expands": 0}})
+    _results(tmp_path, rows)
+    o = overview(tmp_path)
+    doc = next(t for t in o["benchmark"]["tasks"] if t["task"] == "doc_qa")
+    assert doc["best"]["label"] == "M3 delegate" and doc["best"]["pct"] == -50.0
+    assert doc["planner"]["pct"] == pytest.approx(-29.0) and doc["stack"]["pct"] == pytest.approx(-10.0)
+    assert o["benchmark"]["runs"] == 15
+    mods = {m["name"]: m["support"] for m in o["harness"]["modules"]}
+    assert mods["m2_masking"]["proxy_only"] and not mods["m3_delegate"]["proxy_only"]
+    assert any(n["harness"] == "Pi" for n in o["harness"]["native"])
+    assert "benchmark" not in overview(tmp_path / "missing")
+
+
 def test_hook_logs_the_call_target(make_session):
     s = make_session()
     handle({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "t1", "cwd": ".",

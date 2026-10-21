@@ -239,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="comma-separated, the baseline first")
         d.add_argument("--port", type=int, default=8800)
         d.add_argument("--no-browser", action="store_true")
+        d.add_argument("--results", default="runs/full-cc",
+                       help="bench out dir summarized in the benchmark view (key 2)")
         if name == "live":
             d.add_argument("--out", default="runs/demo", help="bench out dir for the live runs")
             d.add_argument("--mock", action="store_true", help="offline scripted upstream (rehearsal)")
@@ -265,9 +267,13 @@ def _demo(args: argparse.Namespace) -> int:
     else:
         demo = Demo.replay(args.source, args.task, conditions, args.rep, args.speed)
         print(f"replaying {', '.join(demo.run_ids)}", flush=True)
+    from pathlib import Path
+
+    demo.results = Path(args.results)
     server = make_server(demo, port=args.port)
     url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"demo on {url}  (space: start, r: reset; Ctrl+C to quit)", flush=True)
+    print(f"demo on {url}  (space: start, r: reset, 1/2: run/benchmark view; Ctrl+C to quit)",
+          flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:
