@@ -65,6 +65,16 @@ def test_snapshot_reveals_only_what_happened_by_t(store, recorded):
     assert done["cost"] == pytest.approx(0.042)
 
 
+def test_targets_are_shortened_for_the_audience():
+    from prism.demo.feed import short_target, short_tool
+
+    work = r"C:\out\runs\r1\work"
+    assert short_target(r"C:\out\runs\r1\work\pricing\quota.py", work) == r"pricing\quota.py"
+    assert short_target(r"C:\Users\u\.claude\projects\p\s\tool-results\b1.txt", work) == "saved output b1.txt"
+    assert short_target("git diff HEAD~1 HEAD", work) == "git diff HEAD~1 HEAD"
+    assert short_tool("mcp__prism__prism_expand") == "prism_expand" and short_tool("Read") == "Read"
+
+
 def test_runs_recorded_before_run_end_finish_at_their_wall_time(store):
     rid = "doc_qa.C0_recheck.claude_code.r0.bbbbbb"
     _run(store, rid, 2000.0)

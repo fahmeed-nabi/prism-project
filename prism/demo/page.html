@@ -141,7 +141,8 @@ function item(i) {
   }
   if (i.type === "pending") {
     const doing = i.module === "m3_delegate" ? "a cheaper model is reading it…" : "applying…";
-    return `<div class="item plan"><div class="what">Prism Planner: ${k(i.tokens)}-token output → <span style="color:var(--accent)">${NAMES[i.module] || i.module}</span>; ${doing}</div></div>`;
+    const what = i.readback ? `the agent reads a saved ${k(i.tokens)}-token output back` : `${k(i.tokens)}-token output`;
+    return `<div class="item plan"><div class="what">Prism Planner: ${what} → <span style="color:var(--accent)">${NAMES[i.module] || i.module}</span>; ${doing}</div></div>`;
   }
   if (i.type === "transform") {
     const how = i.worker ? `${esc(i.worker.model.replace("claude-", ""))} read it (${money(i.worker.cost)}); ` : "";

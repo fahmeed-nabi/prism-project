@@ -9,6 +9,7 @@ decisions. The same function serves a live run (``t`` = now) and a replay of a r
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,21 @@ def outcomes(out_dir: str | Path) -> dict[str, dict[str, Any]]:
             continue
         out[r["run_id"]] = r
     return out
+
+
+_SAVED = re.compile(r"\S*[\\/]tool-results[\\/](\S+)")
+
+
+def short_target(target: str, work: str) -> str:
+    """Paths an audience can read: workspace files relative to the task, and Claude Code's
+    persisted outputs as such."""
+    for prefix in (work + "\\", work + "/", work.replace("\\", "/") + "/"):
+        target = target.replace(prefix, "")
+    return _SAVED.sub(lambda m: f"saved output {m.group(1)}", target)
+
+
+def short_tool(tool: str) -> str:
+    return tool.split("__")[-1] if tool.startswith("mcp__") else tool
 
 
 def created(store: Store, run_id: str) -> float | None:
@@ -62,13 +78,15 @@ def snapshot(store: Store, run_id: str, t: float | None = None,
     end = None
     items: list[dict[str, Any]] = []
     tools: dict[str, dict[str, Any]] = {}
+    work = str(Path(store.path).resolve().parent / "runs" / run_id / "work")
     for e in store.events(run_id):
         if e["ts"] > cutoff:
             continue
         d, kind, at = e["data"], e["kind"], e["ts"] - t0
         cid = d.get("call_id")
         if kind == "tool_call":
-            item = {"type": "tool", "t": at, "tool": d.get("tool"), "target": d.get("target", "")}
+            item = {"type": "tool", "t": at, "tool": short_tool(d.get("tool") or ""),
+                    "target": short_target(d.get("target") or "", work)}
             tools[cid] = item
             items.append(item)
         elif kind == "tool_result" and cid in tools:
@@ -79,7 +97,8 @@ def snapshot(store: Store, run_id: str, t: float | None = None,
         elif kind == "plan_apply":  # decided, being applied: the full decision is logged after
             tool = tools.get(cid, {})
             items.append({"type": "pending", "t": tool.get("result_t", at) + 0.001, "call_id": cid,
-                          "module": e["module"], "tokens": tool.get("tokens")})
+                          "module": e["module"], "tokens": tool.get("tokens"),
+                          "readback": bool(tool.get("readback"))})
         elif kind == "plan":
             items = [i for i in items if not (i["type"] == "pending" and i.get("call_id") == cid)]
             tool = tools.get(cid, {})
