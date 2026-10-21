@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prism demo</title>
+<style>
+:root {
+  --bg: #F5F6F8; --panel: #FFFFFF; --ink: #14213D; --muted: #5B6476; --line: #E2E5EB;
+  --base: #64748B; --prism: #2563C9; --accent: #C2410C; --ok: #15803D; --bad: #B91C1C;
+  --sans: "Segoe UI", "IBM Plex Sans", Inter, system-ui, sans-serif;
+  --mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+body { display: grid; grid-template-rows: auto 1fr auto; gap: 14px; padding: 18px 24px; }
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+h1 { margin: 0; font-size: clamp(20px, 2.1vw, 34px); font-weight: 650; line-height: 1.15; }
+.sub { margin-top: 6px; color: var(--muted); font-size: clamp(13px, 1.05vw, 17px); }
+.clock { text-align: right; white-space: nowrap; }
+.clock .t { font-size: clamp(26px, 2.6vw, 44px); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+        letter-spacing: .04em; background: var(--line); color: var(--muted); }
+.chip.live { background: #FDECEC; color: var(--bad); }
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; min-height: 0; }
+.lane { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
+        display: grid; grid-template-rows: auto auto auto 1fr; gap: 12px; min-height: 0; border-top: 6px solid var(--base); }
+.lane.prism { border-top-color: var(--prism); }
+.lane-head { display: flex; justify-content: space-between; align-items: center; }
+.lane-head h2 { margin: 0; font-size: clamp(18px, 1.6vw, 26px); }
+.status { font-weight: 650; font-size: 15px; padding: 4px 12px; border-radius: 999px; background: var(--line); color: var(--muted); }
+.status.running { background: #E8EFFB; color: var(--prism); }
+.status.ok { background: #E7F5EC; color: var(--ok); }
+.status.bad { background: #FDECEC; color: var(--bad); }
+.stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; align-items: end; }
+.stat .k { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+.stat .v { font-size: clamp(22px, 2.2vw, 38px); font-weight: 650; font-variant-numeric: tabular-nums; }
+.stat.cost .v { font-size: clamp(34px, 3.6vw, 60px); }
+.lane.prism .stat.cost .v { color: var(--prism); }
+.bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
+.bar > div { height: 100%; width: 0; background: var(--base); transition: width .4s ease; }
+.lane.prism .bar > div { background: var(--prism); }
+.feed { overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; min-height: 0;
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 48px); mask-image: linear-gradient(to bottom, transparent 0, #000 48px); }
+.item { font-size: clamp(13px, 1.02vw, 16px); line-height: 1.35; }
+.tool { display: flex; gap: 10px; align-items: baseline; color: var(--ink); }
+.tool .name { font-weight: 650; min-width: 3.6em; }
+.tool .target { font-family: var(--mono); font-size: .92em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.tag { font-size: .82em; padding: 1px 8px; border-radius: 6px; background: var(--line); color: var(--muted); white-space: nowrap; }
+.tag.big { background: #FFF1E8; color: var(--accent); }
+.plan { border-left: 4px solid var(--accent); background: #FFF8F3; padding: 8px 12px; border-radius: 6px; }
+.plan .what { font-weight: 600; }
+.plan .opts { margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; }
+.opt { font-size: .86em; padding: 1px 8px; border-radius: 6px; background: #fff; border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
+.opt.chosen { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.done-line { color: var(--muted); font-style: italic; }
+footer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px 6px; position: relative; }
+footer .k { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+svg { width: 100%; height: clamp(120px, 20vh, 220px); display: block; }
+.axis { stroke: var(--line); stroke-width: 1; }
+.tick { fill: var(--muted); font-size: 12px; font-family: var(--sans); }
+.summary { position: absolute; right: 18px; top: 8px; font-size: clamp(16px, 1.5vw, 24px); font-weight: 650; }
+.summary b { color: var(--prism); }
+.ready { position: fixed; inset: 0; background: rgba(245,246,248,.94); display: grid; place-items: center; }
+.ready .box { max-width: 900px; padding: 32px 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; }
+.ready h2 { margin: 0 0 10px; font-size: 30px; }
+.ready p { color: var(--muted); font-size: 18px; line-height: 1.45; }
+.ready button { font: inherit; font-size: 20px; font-weight: 650; padding: 12px 28px; border-radius: 12px; border: 0;
+                background: var(--prism); color: #fff; cursor: pointer; }
+.hidden { display: none; }
+.errors { color: var(--bad); font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="title">Prism</h1>
+    <div class="sub" id="sub">Same task · same model · same agent (Claude Code)</div>
+  </div>
+  <div class="clock"><span class="chip" id="mode">REPLAY</span><div class="t" id="clock">0:00</div></div>
+</header>
+<main id="lanes"></main>
+<footer>
+  <div class="k">Cost so far (API-equivalent $)</div>
+  <div class="summary" id="summary"></div>
+  <svg id="chart" viewBox="0 0 1000 200" preserveAspectRatio="none"></svg>
+  <div class="errors" id="errors"></div>
+</footer>
+<div class="ready" id="ready">
+  <div class="box">
+    <h2 id="ready-title">Ready</h2>
+    <p id="ready-prompt"></p>
+    <button id="go">Start (space)</button>
+  </div>
+</div>
+<script>
+const NAMES = { leave: "leave as is", m3_delegate: "delegate to a cheaper model", m1b_pd_out: "summarize, expand on demand",
+                m4_offload: "offload to a file", m5_result_cache: "reuse a cached result" };
+const SHORT = { leave: "leave", m3_delegate: "delegate", m1b_pd_out: "summarize", m4_offload: "offload" };
+const CLASS = { doc: "document", log: "log", code: "code", test_output: "test output", search: "search result",
+                data: "data", other: "", readback: "saved output" };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const k = (n) => n == null ? "" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "K" : String(n);
+const money = (x) => "$" + (x || 0).toFixed(3);
+const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+
+function lane(l) {
+  const prism = l.label.includes("Prism");
+  let status = '<span class="status">waiting</span>';
+  if (l.started && !l.end) status = '<span class="status running">running…</span>';
+  if (l.end) status = l.end.success ? '<span class="status ok">✓ correct answer</span>' : '<span class="status bad">✗ wrong answer</span>';
+  const ctx = l.context || 0;
+  const items = (l.items || []).slice(-9).map(item).join("") + (l.end ? `<div class="item done-line">finished after ${clock(l.end.t)}</div>` : "");
+  return `<section class="lane ${prism ? "prism" : ""}">
+    <div class="lane-head"><h2>${esc(l.label)}</h2>${status}</div>
+    <div class="stats">
+      <div class="stat cost"><div class="k">Cost</div><div class="v">${money(l.cost)}</div></div>
+      <div class="stat"><div class="k">Peak context</div><div class="v">${k(ctx)}<span style="font-size:.5em;color:var(--muted)"> tokens</span></div></div>
+      <div class="stat"><div class="k">Model calls</div><div class="v">${l.calls || 0}</div></div>
+    </div>
+    <div class="bar"><div style="width:${Math.min(100, ctx / 1000)}%"></div></div>
+    <div class="feed">${items}</div>
+  </section>`;
+}
+
+function item(i) {
+  if (i.type === "tool") {
+    const tags = [];
+    if (i.tokens) tags.push(`<span class="tag ${i.tokens >= 3000 ? "big" : ""}">${k(i.tokens)} tokens</span>`);
+    if (i.persisted) tags.push('<span class="tag">Claude Code saved it to a file</span>');
+    if (i.readback) tags.push('<span class="tag">reads a saved output back</span>');
+    return `<div class="item tool"><span class="name">${esc(i.tool)}</span><span class="target">${esc(i.target)}</span>${tags.join("")}</div>`;
+  }
+  if (i.type === "plan") {
+    const what = i.readback ? `the agent reads a saved ${k(i.tokens)}-token output back`
+      : `${k(i.tokens)}-token ${CLASS[i.content_class] ?? ""} output`
+        + (i.visible ? " — Claude Code already shows only a preview of it" : "");
+    const opts = i.options.map((o) => `<span class="opt ${o.module === i.chosen ? "chosen" : ""}">${SHORT[o.module] || o.module} ${money(o.cost)}</span>`).join("");
+    return `<div class="item plan"><div class="what">Prism Planner: ${esc(what)} → <span style="color:var(--accent)">${NAMES[i.chosen] || i.chosen}</span></div><div class="opts">${opts}</div></div>`;
+  }
+  if (i.type === "pending") {
+    const doing = i.module === "m3_delegate" ? "a cheaper model is reading it…" : "applying…";
+    return `<div class="item plan"><div class="what">Prism Planner: ${k(i.tokens)}-token output → <span style="color:var(--accent)">${NAMES[i.module] || i.module}</span>; ${doing}</div></div>`;
+  }
+  if (i.type === "transform") {
+    const how = i.worker ? `${esc(i.worker.model.replace("claude-", ""))} read it (${money(i.worker.cost)}); ` : "";
+    return `<div class="item plan" style="border-left-color:var(--prism);background:#F1F5FD"><div class="what">Prism: ${how}${k(i.before)} → ${k(i.after)} tokens enter the context</div></div>`;
+  }
+  return "";
+}
+
+function chart(lanes, elapsed) {
+  const W = 1000, H = 200, L = 46, B = 22, T = 8;
+  const tmax = Math.max(60, elapsed || 0, ...lanes.map((l) => (l.end && l.end.t) || 0)) * 1.05;
+  const cmax = Math.max(0.05, ...lanes.map((l) => l.cost || 0)) * 1.18;
+  const x = (t) => L + (W - L - 10) * t / tmax, y = (c) => H - B - (H - B - T) * c / cmax;
+  let s = `<line class="axis" x1="${L}" y1="${H - B}" x2="${W}" y2="${H - B}"/>`;
+  for (let i = 0; i <= 4; i++) {
+    const c = cmax * i / 4;
+    s += `<line class="axis" x1="${L}" y1="${y(c)}" x2="${W}" y2="${y(c)}" opacity=".5"/><text class="tick" x="4" y="${y(c) + 4}">$${c.toFixed(2)}</text>`;
+  }
+  for (let t = 0; t <= tmax; t += tmax > 150 ? 30 : 15) s += `<text class="tick" x="${x(t) - 8}" y="${H - 4}">${clock(t)}</text>`;
+  lanes.forEach((l) => {
+    if (!l.points) return;
+    const prism = l.label.includes("Prism");
+    const color = prism ? "var(--prism)" : "var(--base)";
+    let pts = l.points.map((p) => [p[0], p[1]]);
+    const now = l.end ? Math.min(l.end.t, elapsed ?? l.end.t) : elapsed;
+    if (now != null && pts.length) pts.push([Math.min(now, tmax), pts[pts.length - 1][1]]);
+    s += `<polyline fill="none" stroke="${color}" stroke-width="3.5" stroke-linejoin="round" points="${pts.map((p) => x(p[0]) + "," + y(p[1])).join(" ")}"/>`;
+    (l.items || []).filter((i) => i.type === "transform").forEach((i) => {  // where Prism rewrote an output
+      const before = l.points.filter((p) => p[0] <= i.t).pop() || [0, 0];
+      s += `<circle cx="${x(i.t)}" cy="${y(before[1])}" r="6" fill="var(--accent)"/>`;
+    });
+    if (pts.length) { const p = pts[pts.length - 1]; s += `<text class="tick" x="${Math.min(x(p[0]) + 6, W - 60)}" y="${y(p[1]) - 6}" style="fill:${color};font-weight:650;font-size:14px">${money(p[1])}</text>`; }
+  });
+  $("chart").innerHTML = s;
+}
+
+async function tick() {
+  let st;
+  try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
+  $("title").textContent = st.title;
+  const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `Claude ${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
+  $("sub").textContent = `Same task · same model (${model}) · same agent (Claude Code)`;
+  $("mode").textContent = st.mode === "live" ? "LIVE" : `REPLAY${st.speed !== 1 ? " ×" + st.speed : ""}`;
+  $("mode").className = "chip" + (st.mode === "live" ? " live" : "");
+  const allDone = st.lanes.length && st.lanes.every((l) => l.end);
+  const shownTime = allDone ? Math.max(...st.lanes.map((l) => l.end.t)) : st.elapsed;
+  $("clock").textContent = clock(shownTime);
+  $("ready").classList.toggle("hidden", st.started);
+  $("ready-title").textContent = st.title;
+  $("ready-prompt").textContent = "The agent's instructions: " + st.prompt;
+  $("lanes").innerHTML = st.lanes.map(lane).join("");
+  chart(st.lanes, shownTime);
+  const base = st.lanes.find((l) => !l.label.includes("Prism")), prism = st.lanes.find((l) => l.label.includes("Prism"));
+  if (allDone && base && prism && base.cost > 0) {
+    const both = base.end.success && prism.end.success ? "Both correct. " : "";
+    $("summary").innerHTML = `${both}Prism: <b>${Math.round((1 - prism.cost / base.cost) * 100)}% cheaper</b>`;
+  } else $("summary").textContent = "";
+  $("errors").textContent = (st.errors || []).join(" · ");
+}
+
+const post = (p) => fetch(p, { method: "POST" }).then(tick);
+$("go").onclick = () => post("/start");
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space") { e.preventDefault(); post("/start"); }
+  if (e.key === "r" || e.key === "R") post("/reset");
+});
+tick();
+setInterval(tick, 400);
+</script>
+</body>
+</html>
