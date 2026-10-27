@@ -22,8 +22,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from prism.core.store import Store
+from prism.modules.m3_delegate import content_class
 from prism.planner.planner import Planner, Prices, replay
-from prism.planner.priors import calibrate
+from prism.planner.priors import calibrate, call_from_source
 
 
 @dataclass
@@ -52,6 +53,17 @@ def task_of(run_id: str) -> str:
     return run_id.split(".", 1)[0]
 
 
+def reclassify(plan: dict[str, Any], source: str | None) -> dict[str, Any]:
+    """The decision's content class under the current rules. A class added after the decision
+    was logged (``diff``, F36) applies retroactively, from the call's source key; the logged class
+    stays when the rules give only the fallback, since the source key carries no content to sniff."""
+    if not source:
+        return plan
+    cls = content_class(call_from_source(source), "")
+    logged = plan.get("base_class", plan["content_class"])
+    return {**plan, "base_class": cls} if cls != "other" and cls != logged else plan
+
+
 def decisions(store_path: str | Path, condition: str = "") -> Iterator[Decision]:
     """Every plan event in the store, in run order (``condition``: only runs named with it)."""
     st = Store(Path(store_path))
@@ -60,11 +72,12 @@ def decisions(store_path: str | Path, condition: str = "") -> Iterator[Decision]
             continue
         ev = st.events(run_id)
         readbacks = {e["data"].get("call_id") for e in ev if e["kind"] == "native_expand"}
+        sources = {e["data"].get("call_id"): e["data"].get("source") for e in ev if e["kind"] == "tool_call"}
         session = SimpleNamespace(store=st, run_id=run_id)
         for e in ev:
             if e["kind"] != "plan":
                 continue
-            d = e["data"]
+            d = reclassify(e["data"], sources.get(e["data"].get("call_id")))
             pr = Prices(**d["prices"]) if d.get("prices") else Prices.for_session(session, e["ts"])
             yield Decision(run_id, task_of(run_id), d, pr,
                            bool(d.get("readback")) or d.get("call_id") in readbacks)
