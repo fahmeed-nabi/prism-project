@@ -1,0 +1,18 @@
+{
+ "note": "Planner v5 (C11: v4 plus outcome priors, F37-F39) against a same-time baseline (C0_recheck5) on the eight output-heavy tasks, with Planner v4 (C10) as a cell on the two diff and two log tasks, 2026-10-27. Replay predicts v5 makes every live-verified decision at once: M3 on documents and on the diff read-back, leave on the persisted diff, M1b on test output; v4 leaves the diff read-back alone (a tie in its token accounting). C0_recheck5 is the same-time baseline for both Planners. 8 x 2 x 5 + 4 x 1 x 5 = 100 runs.",
+ "model": "claude-sonnet-4-6",
+ "reps": 5,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "diff_review", "conditions": ["C0_recheck5", "C11_planner_v5", "C10_planner_v4"]},
+  {"task": "doc_qa", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "sla_credit", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "api_changes", "conditions": ["C0_recheck5", "C11_planner_v5", "C10_planner_v4"]},
+  {"task": "log_triage", "conditions": ["C0_recheck5", "C11_planner_v5", "C10_planner_v4"]},
+  {"task": "lock_leak", "conditions": ["C0_recheck5", "C11_planner_v5", "C10_planner_v4"]},
+  {"task": "suite_fix", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "bug_fix", "conditions": ["C0_recheck5", "C11_planner_v5"]}
+ ]
+}
