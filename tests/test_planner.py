@@ -5,7 +5,7 @@ import pytest
 from prism.core.runtime import Runtime
 from prism.core.types import Capability, ToolCall, ToolResult
 from prism.planner.planner import Planner, Prices, upper_bound
-from prism.planner.priors import Prior, Priors, calibrate
+from prism.planner.priors import Outcome, Prior, Priors, calibrate
 from prism.planner.replay import compare, decisions
 
 ALL = set(Capability)
@@ -363,6 +363,88 @@ def test_calibrate_measures_failure_rates_per_run(store):
     assert (p.leave["doc"].p_fail, p.leave["doc"].n_fail) == (0.0, 1)  # the doc_qa run has no outcome
     assert p.run_usd == pytest.approx(0.2)
     assert p.get("m4_offload", "log", strict=True).p_fail == 0.5  # unmeasured: the module's average
+
+
+# -- v5: outcome priors (F37) ---------------------------------------------------------------------
+def test_calibrate_measures_end_to_end_effects_per_module_and_class(store):
+    """A run's paired cost change, attributed to the (module, class) pairs it rewrote by token
+    share, per million tokens rewritten; Planner runs pair with their same-time baseline."""
+    import json
+    from pathlib import Path
+
+    from prism.planner.priors import Outcome
+
+    runs = {  # run id: (cost, [(module, class, tokens)])
+        "doc_qa.C3_delegate.claude_code.r0.a": (0.10, [("m3_delegate", "doc", 10_000)]),
+        "doc_qa.C3_delegate.claude_code.r1.b": (0.14, [("m3_delegate", "doc", 10_000)]),
+        "doc_qa.C0_baseline.claude_code.r0.c": (0.20, []),
+        "doc_qa.C0_baseline.claude_code.r1.d": (0.22, []),
+        "doc_qa.C1_pdout.claude_code.r0.e": (0.24, [("m1b_pd_out", "doc", 6_000), ("m1b_pd_out", "code", 2_000)]),
+        "doc_qa.C1_pdout.claude_code.r3.f": (0.30, [("m1b_pd_out", "doc", 6_000)]),  # no baseline rep 3
+        "doc_qa.C9_planner_v3.claude_code.r0.g": (0.12, [("m3_delegate", "doc", 10_000)]),
+        "doc_qa.C0_recheck3.claude_code.r0.h": (0.20, []),
+    }
+    lines = []
+    for rid, (cost, acts) in runs.items():
+        store.register_run(rid, config={}, meta={})
+        task, cond, _h, rep, _x = rid.split(".")
+        lines.append(json.dumps({"run_id": rid, "task": task, "condition": cond, "rep": int(rep[1:]),
+                                 "aborted": None, "success": True, "metrics": {"cost_usd": cost}}))
+        for i, (mod, cls, tok) in enumerate(acts):
+            src = f"read:/w/{cls}{i}.{'md' if cls == 'doc' else 'py'}"
+            store.put_artifact(f"ref_{rid[-1]}{i}", rid, mod, src, words(tok))
+            store.log_event(rid, "transform", mod, call_id=f"t{i}", tokens_before=tok, tokens_after=500,
+                            ref=f"ref_{rid[-1]}{i}", **({"content_class": cls} if mod == "m3_delegate" else {}))
+    (Path(store.path).parent / "results.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    p = calibrate([store.path])
+    m3 = p.get_outcome("m3_delegate", "doc")
+    # three runs: -0.10, -0.08 and -0.08 (C9 vs. C0_recheck3) over 10K tokens each -> -$8.67/MTok
+    assert m3.runs == 3 and m3.tokens == 30_000 and m3.usd_per_mtok == pytest.approx(-8.67, abs=0.01)
+    assert m3.se_per_mtok > 0
+    # C1 r0: +0.04 over 8K rewritten, split 6K doc / 2K code -> +$5/MTok on each; r3 has no pair
+    assert p.get_outcome("m1b_pd_out", "doc") == Outcome(usd_per_mtok=5.0, se_per_mtok=0.0, runs=1, tokens=6_000)
+    assert p.get_outcome("m1b_pd_out", "code").runs == 1 and p.get_outcome("m4_offload", "doc") is None
+    p.save(Path(store.path).parent / "p.json")
+    assert Priors.load(Path(store.path).parent / "p.json").get_outcome("m3_delegate", "doc") == m3
+
+
+OUTCOME_PRIORS = Priors(
+    options={"m3_delegate": {"doc": Prior(ratio=0.05, p_expand=0.9, expand_tokens=0, expand_calls=1.5, n=10,
+                                          expand_ratio=1.0)},  # the accounting: too risky to delegate
+             "m1b_pd_out": {"doc": Prior(ratio=0.4, p_expand=0.0, expand_tokens=0, expand_calls=0, n=10)}},
+    outcomes={"m3_delegate": {"doc": Outcome(usd_per_mtok=-8.0, se_per_mtok=2.0, runs=6, tokens=60_000)},
+              "m1b_pd_out": {"doc": Outcome(usd_per_mtok=3.0, se_per_mtok=1.0, runs=2, tokens=12_000)}},
+    worker_usd_per_token=0.5e-6, worker_seconds=25, remaining_calls=3.4)
+
+
+def test_outcome_priors_price_a_measured_effect_over_the_accounting(session):
+    res = res_for("Read", {"file_path": "/w/contract.md"}, "read", words(7000))
+    mods = [Stub("m3_delegate"), Stub("m1b_pd_out")]
+    pr = Prices.for_session(session)
+    accounted = {o.module or "leave": o for o in Planner(OUTCOME_PRIORS, pessimism=1.0).options(res, session, mods)[1]}
+    assert accounted["m3_delegate"].cost > accounted["leave"].cost  # the accounting says leave
+    v5 = Planner(OUTCOME_PRIORS, pessimism=1.0, outcome_priors=True)
+    opts = {o.module or "leave": o for o in v5.options(res, session, mods)[1]}
+    n = opts["leave"].tokens
+    # measured: leave plus (-8 + 1 x 2) $/MTok x 7K tokens, the pessimistic bound
+    assert opts["m3_delegate"].measured_usd == pytest.approx(opts["leave"].cost + (-8 + 2) * n / 1e6)
+    assert opts["m3_delegate"].cost == opts["m3_delegate"].measured_usd < opts["leave"].cost
+    assert opts["m1b_pd_out"].measured_usd is None  # 2 runs: below min_outcome_runs, the accounting
+    assert v5.choice(list(opts.values())) == "m3_delegate"
+    assert Planner(OUTCOME_PRIORS, outcome_priors=True).measured("m3_delegate", "doc", 7000, 0.1) == pytest.approx(
+        0.1 - 8 * 7000 / 1e6)  # no pessimism: the mean
+    assert v5.measured("m3_delegate", "log", 7000, 0.1) is None  # never borrowed across classes
+    v5.decide(res, session, mods)
+    ev = session.store.events(session.run_id, "plan")[-1]["data"]
+    assert ev["outcome_priors"] is True and "measured" in next(o for o in ev["options"] if o["module"] == "m3_delegate")
+    assert pr.turn_usd > 0
+
+
+def test_runtime_passes_v5_option(make_session, store):
+    s = make_session(modules={"m4_offload": {}})
+    s.config.planner = {"enabled": True, "outcome_priors": True, "min_outcome_runs": 2}
+    p = Runtime.build(s, ALL, layer="tool").planner
+    assert p.outcome_priors is True and p.min_outcome_runs == 2
 
 
 FAIL_PRIORS = Priors(

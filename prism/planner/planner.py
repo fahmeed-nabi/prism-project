@@ -58,6 +58,18 @@ v4 option (off by default):
                    formula has no cache writes in it (F36). Every expansion is a turn, so this is
                    what makes paging through a summarized diff as dear as it is
 
+v5 option (off by default):
+  outcome_priors  where a module's end-to-end effect on a class has been measured
+                  (``priors.outcomes``: the paired change in run cost per token rewritten, from
+                  the single-module and Planner runs), price the option as leave plus that
+                  effect times this output's size, instead of the token accounting. The
+                  accounting estimates exactly this quantity from parts (tokens kept, worker
+                  cost, recovery); the measurement carries what the parts miss: the turns the
+                  agent adds or saves, how it pages through a summary (F37). Under
+                  ``pessimism`` the effect is taken ``z`` standard errors toward zero saving;
+                  unmeasured or thinly measured (< ``min_outcome_runs``) pairs keep the
+                  accounting. Outcomes are never borrowed across classes
+
 Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
 the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
 """
@@ -98,16 +110,22 @@ class Option:
     action_usd: float
     debt_usd: float
     fail_usd: float = 0.0  # the chance of a wrong answer, priced (failure_usd)
+    measured_usd: float | None = None  # the option priced by its measured outcome (outcome_priors)
 
     @property
     def cost(self) -> float:
+        if self.measured_usd is not None:
+            return self.measured_usd
         return self.keep_usd + self.action_usd + self.debt_usd + self.fail_usd
 
     def as_dict(self) -> dict[str, Any]:
-        return {"module": self.module or "leave", "tokens": round(self.tokens),
-                "cost_usd": round(self.cost, 5), "keep": round(self.keep_usd, 5),
-                "action": round(self.action_usd, 5), "debt": round(self.debt_usd, 5),
-                "fail": round(self.fail_usd, 5)}
+        d = {"module": self.module or "leave", "tokens": round(self.tokens),
+             "cost_usd": round(self.cost, 5), "keep": round(self.keep_usd, 5),
+             "action": round(self.action_usd, 5), "debt": round(self.debt_usd, 5),
+             "fail": round(self.fail_usd, 5)}
+        if self.measured_usd is not None:
+            d["measured"] = round(self.measured_usd, 5)
+        return d
 
 
 @dataclass
@@ -145,7 +163,8 @@ class Planner:
     def __init__(self, priors: Priors | None = None, latency_usd_per_s: float = 0.0005,
                  horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
                  pessimism: float = 0.0, leave_debt: bool = False, failure_usd: float = 0.0,
-                 relative_expand: bool = False, measured_turn: bool = False):
+                 relative_expand: bool = False, measured_turn: bool = False,
+                 outcome_priors: bool = False, min_outcome_runs: int = 3):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
@@ -156,6 +175,8 @@ class Planner:
         self.failure_usd = failure_usd
         self.relative_expand = relative_expand
         self.measured_turn = measured_turn
+        self.outcome_priors = outcome_priors
+        self.min_outcome_runs = min_outcome_runs
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -203,6 +224,17 @@ class Planner:
         failures price as zero; a never-measured class borrows the module's average."""
         return self.failure_usd * prior.p_fail if self.failure_usd > 0 else 0.0
 
+    def measured(self, name: str, cls: str, n: int, leave_usd: float) -> float | None:
+        """The option priced by its measured end-to-end effect (outcome_priors): leave's cost
+        plus the module's measured dollars per token rewritten on this class, times this
+        output's size; under pessimism, at an upper bound (z standard errors). None when the
+        option is off or the effect was measured on fewer than ``min_outcome_runs`` runs."""
+        oc = self.priors.get_outcome(name, cls) if self.outcome_priors else None
+        if oc is None or oc.runs < self.min_outcome_runs:
+            return None
+        rate = oc.usd_per_mtok + (self.pessimism * oc.se_per_mtok if self.pessimism > 0 else 0.0)
+        return leave_usd + rate * n / 1e6
+
     def price(self, n: int, cls: str, kind: str, visible: int | None, modules: list[str],
               pr: Prices) -> list[Option]:
         """Every option for an output of ``n`` tokens, cheapest first."""
@@ -222,7 +254,8 @@ class Planner:
                 action = (self.priors.worker_usd_per_token * n
                           + self.latency_usd_per_s * self.priors.worker_seconds)
             opts.append(Option(name, tokens, self.keep(tokens, pr), action,
-                               self.prior_debt(prior, n, pr), self.fail(prior)))
+                               self.prior_debt(prior, n, pr), self.fail(prior),
+                               self.measured(name, cls, n, leave.cost)))
         return sorted(opts, key=lambda o: o.cost)
 
     def classify(self, res: ToolResult) -> str:
@@ -275,8 +308,8 @@ class Planner:
               readback=bool(res.meta.get("native_readback")), chosen=chosen,
               tie_margin=self.tie_margin, pessimism=self.pessimism, leave_debt=self.leave_debt,
               failure_usd=self.failure_usd, relative_expand=self.relative_expand,
-              measured_turn=self.measured_turn, prices=pr.as_dict(),
-              options=[o.as_dict() for o in opts])
+              measured_turn=self.measured_turn, outcome_priors=self.outcome_priors,
+              prices=pr.as_dict(), options=[o.as_dict() for o in opts])
         return out
 
 

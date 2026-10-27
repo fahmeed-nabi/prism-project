@@ -23,6 +23,14 @@ outputs the Planner actually decides on.
 of the output they came from, beside the absolute mean. Recovery scales with what was hidden; a
 25K-token diff and a 3K-token one pooled in one class share an absolute mean but not a ratio.
 
+``outcomes`` (the Planner's ``outcome_priors`` option, F37): per (module, class), the measured
+end-to-end effect of the module on the class. A run's effect is its cost minus its paired
+baseline's (same task and rep; the same-time baseline where there is one, ``conditions.
+baseline_of``), attributed to the (module, class) pairs rewritten in the run by their share of
+the rewritten tokens, and expressed per million tokens rewritten (a ratio of means over runs,
+with a bootstrap standard error). This is what the token accounting estimates; measured, it
+carries whatever the accounting misses (turns the agent adds or saves, its paging behaviour).
+
 ``p_fail`` (the Planner's ``failure_usd`` option, F30): the share of runs that ended with a wrong
 answer among the runs in which a module rewrote an output of that class, and among the runs in
 which an output of that class was left alone. A wrong answer is a run-level outcome (from the
@@ -45,6 +53,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from prism.bench.conditions import baseline_of
 from prism.core.store import Store
 from prism.core.types import ToolCall, classify_tool
 from prism.modules.m3_delegate import content_class
@@ -66,15 +75,34 @@ class Prior:
 
 
 @dataclass
+class Outcome:
+    """A module's measured end-to-end effect on a class: the paired change in a run's cost
+    against its baseline, attributed to the module's rewrites of that class by their share of
+    the run's rewritten tokens, per million tokens rewritten (ratio of means over runs, with a
+    bootstrap standard error)."""
+
+    usd_per_mtok: float = 0.0
+    se_per_mtok: float = 0.0
+    runs: int = 0
+    tokens: float = 0.0
+
+
+@dataclass
 class Priors:
     options: dict[str, dict[str, Prior]] = field(default_factory=dict)  # module -> class -> prior
     native: dict[str, Prior] = field(default_factory=dict)  # class -> leaving a persisted output
     leave: dict[str, Prior] = field(default_factory=dict)  # class -> leaving an output alone
+    outcomes: dict[str, dict[str, Outcome]] = field(default_factory=dict)  # module -> class
     worker_usd_per_token: float = 0.3e-6
     worker_seconds: float = 15.0
     remaining_calls: float = 3.0
     run_usd: float = 0.0  # mean cost of a run: the suggested price of a wrong answer
     source: str = "defaults"
+
+    def get_outcome(self, module: str, cls: str) -> Outcome | None:
+        """The measured effect of ``module`` on ``cls``, or None: outcomes are never borrowed
+        across classes, since a module's effect per class is the whole point of them."""
+        return self.outcomes.get(module, {}).get(cls)
 
     def get(self, module: str, cls: str, strict: bool = False) -> Prior:
         """The prior for ``module`` on ``cls``; else the module's average over all classes, or
@@ -113,6 +141,8 @@ class Priors:
         return cls(options={m: {c: Prior(**v) for c, v in by.items()} for m, by in d["options"].items()},
                    native={c: Prior(**v) for c, v in d["native"].items()},
                    leave={c: Prior(**v) for c, v in d.get("leave", {}).items()},
+                   outcomes={m: {c: Outcome(**v) for c, v in by.items()}
+                             for m, by in d.get("outcomes", {}).items()},
                    worker_usd_per_token=d["worker_usd_per_token"],
                    worker_seconds=d.get("worker_seconds", 15.0),
                    remaining_calls=d["remaining_calls"], run_usd=d.get("run_usd", 0.0),
@@ -142,6 +172,39 @@ def outcomes(store_path: Path) -> dict[str, bool]:
 
 def _fail_rate(rows: list[bool]) -> tuple[float, int]:
     return (round(sum(1 for ok in rows if not ok) / len(rows), 4), len(rows)) if rows else (0.0, 0)
+
+
+def run_records(store_path: Path) -> dict[str, dict]:
+    """``{run_id: {task, condition, rep, cost}}`` from the bench's ``results.jsonl``."""
+    out: dict[str, dict] = {}
+    results = store_path.parent / "results.jsonl"
+    if not results.is_file():
+        return out
+    for line in results.read_text(encoding="utf-8").splitlines():
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if r.get("run_id") and not r.get("aborted") and "metrics" in r:
+            out[r["run_id"]] = {"task": r["task"], "condition": r["condition"], "rep": r["rep"],
+                                "cost": r["metrics"]["cost_usd"]}
+    return out
+
+
+def _outcome(rows: list[tuple[float, float]], resamples: int = 500) -> Outcome:
+    """Ratio of means over runs of (attributed delta $, tokens rewritten), per million tokens,
+    with a bootstrap standard error."""
+    import random
+
+    def rate(rs: list[tuple[float, float]]) -> float:
+        tok = sum(t for _, t in rs)
+        return sum(d for d, _ in rs) / tok * 1e6 if tok else 0.0
+
+    rng = random.Random(0)
+    boots = [rate(rng.choices(rows, k=len(rows))) for _ in range(resamples)] if len(rows) > 1 else []
+    return Outcome(usd_per_mtok=round(rate(rows), 2),
+                   se_per_mtok=round(statistics.pstdev(boots), 2) if boots else 0.0,
+                   runs=len(rows), tokens=round(sum(t for _, t in rows)))
 
 
 def call_from_source(source: str) -> ToolCall:
@@ -204,6 +267,8 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
     by_leave: dict[str, list[dict]] = defaultdict(list)
     # run outcomes per (module or "leave", class or "*"): a run counts once per key it touched
     fails: dict[tuple[str, str], list[bool]] = defaultdict(list)
+    # end-to-end effects: per (module, class), (attributed delta $, tokens rewritten) per run
+    effects: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
     run_costs: list[float] = []
     worker_usd = worker_tokens = 0.0
     worker_ms: list[float] = []
@@ -211,6 +276,8 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
     for path in stores:
         st = Store(Path(path))
         known = outcomes(Path(path))
+        records = run_records(Path(path))
+        base_cost = {(r["task"], r["condition"], r["rep"]): r["cost"] for r in records.values()}
         for (run_id,) in st._conn().execute("SELECT run_id FROM runs").fetchall():
             if exclude is not None and exclude(run_id):
                 continue
@@ -221,6 +288,7 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
             if run_id in known:
                 run_costs.append(sum(r["cost_usd"] or 0 for r in reqs))
             touched: set[tuple[str, str]] = set()
+            rewritten: dict[tuple[str, str], float] = defaultdict(float)  # tokens per (module, class)
             results = {e["data"].get("call_id"): e for e in ev if e["kind"] == "tool_result"}
             for e in results.values():
                 remaining.append(sum(1 for t in mains if t > e["ts"]))
@@ -258,9 +326,17 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
                     "before": d["tokens_before"], "after": d["tokens_after"],
                     "debt_tokens": debt.get(ref, 0.0), "calls": calls.get(ref, 0)})
                 touched |= {(e["module"], cls), (e["module"], "*")}
+                rewritten[(e["module"], cls)] += d["tokens_before"]
             if run_id in known:
                 for key in touched:
                     fails[key].append(known[run_id])
+            rec = records.get(run_id)
+            if rec and rewritten:
+                paired = base_cost.get((rec["task"], baseline_of(rec["condition"]), rec["rep"]))
+                if paired is not None:
+                    delta, total = rec["cost"] - paired, sum(rewritten.values())
+                    for key, tok in rewritten.items():
+                        effects[key].append((delta * tok / total, tok))
             # native offload left alone: did the agent read the persisted file back?
             native_reads = [e for e in ev if e["kind"] == "native_expand"]
             transformed = {e["data"].get("call_id") for e in ev if e["kind"] == "transform"}
@@ -287,7 +363,10 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
     for module, by_cls in [*options.items(), ("leave", leave)]:
         for cls, prior in by_cls.items():
             prior.p_fail, prior.n_fail = _fail_rate(fails.get((module, cls), []))
-    return Priors(options=dict(options), native=native, leave=leave,
+    measured: dict[str, dict[str, Outcome]] = defaultdict(dict)
+    for (module, cls), rows in effects.items():
+        measured[module][cls] = _outcome(rows)
+    return Priors(options=dict(options), native=native, leave=leave, outcomes=dict(measured),
                   worker_usd_per_token=round(worker_usd / worker_tokens, 10) if worker_tokens else 0.3e-6,
                   worker_seconds=round(statistics.fmean(worker_ms) / 1000, 1) if worker_ms else 15.0,
                   remaining_calls=round(statistics.fmean(remaining), 2) if remaining else 3.0,

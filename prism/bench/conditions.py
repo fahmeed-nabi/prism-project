@@ -48,12 +48,16 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # diff on "other"'s size-blind numbers and a turn price a third of the real one, and the
     # agent paged through the original). Same modules as C7.
     "C10_planner_v4": {**M3, **M1B, **M4},
+    # Planner v5: v4 plus outcome priors (F37): where a module's end-to-end effect on a content
+    # class has been measured (paired cost against the baseline, per token rewritten), that
+    # measurement prices the option instead of the token accounting. Same modules as C7.
+    "C11_planner_v5": {**M3, **M1B, **M4},
     # The unmodified harness again, run alongside a later condition: measures drift since the
     # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
     "C0_recheck": {},
     "C0_recheck2": {},  # the same, alongside C8 (a week after C0_recheck)
     "C0_recheck3": {},  # alongside C9
-    "C0_recheck4": {},  # alongside C10
+    "C0_recheck5": {},  # alongside C10 and C11 (one batch)
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -83,7 +87,21 @@ PLANNER: dict[str, dict[str, Any]] = {
     "C10_planner_v4": {"enabled": True, "priors": "priors_v4.json", "readback": True,
                        "pessimism": 1.0, "tie_margin": 0.05, "leave_debt": True,
                        "relative_expand": True, "measured_turn": True},
+    "C11_planner_v5": {"enabled": True, "priors": "priors_v5.json", "readback": True,
+                       "pessimism": 1.0, "tie_margin": 0.05, "leave_debt": True,
+                       "relative_expand": True, "measured_turn": True, "outcome_priors": True},
 }
+
+# The baseline a condition's runs are paired with: the same-time one where there is one. Used
+# by the outcome priors (a run's effect is its cost minus its baseline's, same task and rep).
+BASELINE_OF: dict[str, str] = {
+    "C7_planner": "C0_recheck", "C9_planner_v3": "C0_recheck3", "C10_planner_v4": "C0_recheck5",
+    "C11_planner_v5": "C0_recheck5",
+}
+
+
+def baseline_of(condition: str) -> str:
+    return BASELINE_OF.get(condition, "C0_baseline")
 
 
 def config_for(condition: str) -> dict[str, Any]:
