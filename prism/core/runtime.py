@@ -128,7 +128,8 @@ class Runtime:
                                  pessimism=pcfg.get("pessimism", 0.0),
                                  leave_debt=pcfg.get("leave_debt", False),
                                  failure_usd=pcfg.get("failure_usd", 0.0),
-                                 relative_expand=pcfg.get("relative_expand", False))
+                                 relative_expand=pcfg.get("relative_expand", False),
+                                 measured_turn=pcfg.get("measured_turn", False))
         return rt
 
     def report_unavailable(self) -> None:

@@ -151,7 +151,7 @@ def _planner_replay(args: argparse.Namespace) -> int:
     decs = [d for p in _store_paths(args.runs) for d in decisions(p, args.condition)]
     kw = {"readback": args.readback, "tie_margin": args.tie_margin, "pessimism": args.pessimism,
           "leave_debt": args.leave_debt, "failure_usd": args.failure_usd,
-          "relative_expand": args.relative_expand}
+          "relative_expand": args.relative_expand, "measured_turn": args.measured_turn}
     if args.loto:
         result = leave_one_task_out(decs, _store_paths(args.calibrate_from or args.runs), **kw)
         title = "Leave-one-task-out priors"
@@ -161,7 +161,8 @@ def _planner_replay(args: argparse.Namespace) -> int:
         title = f"Priors {planner.priors.source}"
     print(markdown(result, f"{title} (readback={args.readback}, tie_margin={args.tie_margin}, "
                            f"pessimism={args.pessimism}, leave_debt={args.leave_debt}, "
-                           f"failure_usd={args.failure_usd}, relative_expand={args.relative_expand})"))
+                           f"failure_usd={args.failure_usd}, relative_expand={args.relative_expand}, "
+                           f"measured_turn={args.measured_turn})"))
     return 0
 
 
@@ -244,6 +245,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="price of a wrong answer, times each option's measured failure rate (F30)")
     pr.add_argument("--relative-expand", action="store_true",
                     help="price an expansion as the measured share of the output, times its size (F36)")
+    pr.add_argument("--measured-turn", action="store_true",
+                    help="price one more turn at what the run's recent main-model calls cost (F36)")
     pr.set_defaults(fn=_planner_replay)
     bf = b.add_parser("backfill-targets",
                       help="fill tool_call targets/sources from Claude Code transcripts (runs before 2026-10-21)")

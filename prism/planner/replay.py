@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -79,6 +79,8 @@ def decisions(store_path: str | Path, condition: str = "") -> Iterator[Decision]
                 continue
             d = reclassify(e["data"], sources.get(e["data"].get("call_id")))
             pr = Prices(**d["prices"]) if d.get("prices") else Prices.for_session(session, e["ts"])
+            if not pr.turn_usd:  # logged before turns were measured: from the telemetry
+                pr = replace(pr, turn_usd=Prices.for_session(session, e["ts"]).turn_usd)
             yield Decision(run_id, task_of(run_id), d, pr,
                            bool(d.get("readback")) or d.get("call_id") in readbacks)
 
