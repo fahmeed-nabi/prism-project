@@ -1,0 +1,18 @@
+{
+ "note": "Planner v3 (C9: leaving an output alone priced for its own re-reads, F25) against a same-time baseline (C0_recheck3) on the eight output-heavy tasks, 2026-10-27. Replay of the logged C7/C8 decisions under v3 predicts the changes (reports/results/2026-10-27-planner-v3-replay.md): every sla_credit document delegated, the second doc_qa read delegated, M3 kept on diff_review's first read-back, and M1b on the natively persisted git diff. Replay prices decisions, not dollars; these runs do. 8 tasks x 2 conditions x 5 reps = 80 runs.",
+ "model": "claude-sonnet-4-6",
+ "reps": 5,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "sla_credit", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "doc_qa", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "diff_review", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "lock_leak", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "api_changes", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "suite_fix", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "bug_fix", "conditions": ["C0_recheck3", "C9_planner_v3"]},
+  {"task": "log_triage", "conditions": ["C0_recheck3", "C9_planner_v3"]}
+ ]
+}

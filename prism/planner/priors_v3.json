@@ -1,0 +1,221 @@
+{
+ "options": {
+  "m1b_pd_out": {
+   "code": {
+    "ratio": 0.1068,
+    "p_expand": 0.3077,
+    "expand_tokens": 3313.8,
+    "expand_calls": 1.0,
+    "n": 26
+   },
+   "other": {
+    "ratio": 0.05,
+    "p_expand": 0.8,
+    "expand_tokens": 11855.5,
+    "expand_calls": 3.5,
+    "n": 15
+   },
+   "test_output": {
+    "ratio": 0.124,
+    "p_expand": 0.2105,
+    "expand_tokens": 360.2,
+    "expand_calls": 1.0,
+    "n": 19
+   },
+   "doc": {
+    "ratio": 0.4203,
+    "p_expand": 0.7692,
+    "expand_tokens": 9816.9,
+    "expand_calls": 2.5,
+    "n": 26
+   },
+   "log": {
+    "ratio": 0.7538,
+    "p_expand": 0.0769,
+    "expand_tokens": 3863.0,
+    "expand_calls": 1.0,
+    "n": 13
+   },
+   "search": {
+    "ratio": 0.4762,
+    "p_expand": 0.5,
+    "expand_tokens": 731.0,
+    "expand_calls": 1.0,
+    "n": 2
+   },
+   "*": {
+    "ratio": 0.2729,
+    "p_expand": 0.4554,
+    "expand_tokens": 8068.4,
+    "expand_calls": 2.3,
+    "n": 101
+   }
+  },
+  "m4_offload": {
+   "other": {
+    "ratio": 1.001,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 10
+   },
+   "test_output": {
+    "ratio": 0.1293,
+    "p_expand": 0.5556,
+    "expand_tokens": 1411.6,
+    "expand_calls": 1.6,
+    "n": 9
+   },
+   "readback": {
+    "ratio": 0.9962,
+    "p_expand": 1.0,
+    "expand_tokens": 10914.6,
+    "expand_calls": 1.0,
+    "n": 5
+   },
+   "code": {
+    "ratio": 0.9946,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 1
+   },
+   "doc": {
+    "ratio": 0.2997,
+    "p_expand": 0.6316,
+    "expand_tokens": 9942.4,
+    "expand_calls": 1.58,
+    "n": 19
+   },
+   "log": {
+    "ratio": 0.3588,
+    "p_expand": 0.0345,
+    "expand_tokens": 2484.0,
+    "expand_calls": 1.0,
+    "n": 29
+   },
+   "search": {
+    "ratio": 0.5613,
+    "p_expand": 0.25,
+    "expand_tokens": 2442.0,
+    "expand_calls": 1.0,
+    "n": 8
+   },
+   "*": {
+    "ratio": 0.4659,
+    "p_expand": 0.3086,
+    "expand_tokens": 7532.3,
+    "expand_calls": 1.4,
+    "n": 81
+   }
+  },
+  "m3_delegate": {
+   "readback": {
+    "ratio": 0.0467,
+    "p_expand": 0.6667,
+    "expand_tokens": 14636.4,
+    "expand_calls": 1.5,
+    "n": 18
+   },
+   "doc": {
+    "ratio": 0.0875,
+    "p_expand": 0.2857,
+    "expand_tokens": 11352.6,
+    "expand_calls": 1.0,
+    "n": 56
+   },
+   "search": {
+    "ratio": 0.0729,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 6
+   },
+   "log": {
+    "ratio": 0.1622,
+    "p_expand": 0.0,
+    "expand_tokens": 0.0,
+    "expand_calls": 0.0,
+    "n": 14
+   },
+   "*": {
+    "ratio": 0.0899,
+    "p_expand": 0.2979,
+    "expand_tokens": 12760.0,
+    "expand_calls": 1.21,
+    "n": 94
+   }
+  }
+ },
+ "native": {
+  "shell": {
+   "ratio": 0.0338,
+   "p_expand": 0.6102,
+   "expand_tokens": 24338.8,
+   "expand_calls": 2.06,
+   "n": 59
+  },
+  "*": {
+   "ratio": 0.0338,
+   "p_expand": 0.6102,
+   "expand_tokens": 24338.8,
+   "expand_calls": 2.06,
+   "n": 59
+  }
+ },
+ "leave": {
+  "data": {
+   "ratio": 1.0,
+   "p_expand": 0.0,
+   "expand_tokens": 0.0,
+   "expand_calls": 0.0,
+   "n": 18
+  },
+  "readback": {
+   "ratio": 1.0,
+   "p_expand": 0.3462,
+   "expand_tokens": 10727.4,
+   "expand_calls": 1.0,
+   "n": 52
+  },
+  "code": {
+   "ratio": 1.0,
+   "p_expand": 0.0,
+   "expand_tokens": 0.0,
+   "expand_calls": 0.0,
+   "n": 32
+  },
+  "doc": {
+   "ratio": 1.0,
+   "p_expand": 0.3981,
+   "expand_tokens": 9218.2,
+   "expand_calls": 1.59,
+   "n": 103
+  },
+  "log": {
+   "ratio": 1.0,
+   "p_expand": 0.0,
+   "expand_tokens": 0.0,
+   "expand_calls": 0.0,
+   "n": 34
+  },
+  "search": {
+   "ratio": 1.0,
+   "p_expand": 0.0,
+   "expand_tokens": 0.0,
+   "expand_calls": 0.0,
+   "n": 10
+  },
+  "*": {
+   "ratio": 1.0,
+   "p_expand": 0.2369,
+   "expand_tokens": 9678.7,
+   "expand_calls": 1.41,
+   "n": 249
+  }
+ },
+ "worker_usd_per_token": 5.435e-07,
+ "worker_seconds": 22.8,
+ "remaining_calls": 3.49,
+ "source": "runs\\full-cc\\prism.sqlite, runs\\pilot-20261013\\prism.sqlite, runs\\pilot-20261014-logtriage\\prism.sqlite"
+}
