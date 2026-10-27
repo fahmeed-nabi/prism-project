@@ -43,11 +43,17 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Planner v3: v2 plus leaving an output alone priced for its own measured re-reads (F25), on
     # priors recalibrated with the new tasks' runs. Same modules as C7.
     "C9_planner_v3": {**M3, **M1B, **M4},
+    # Planner v4: v3 with a diff content class, recovery priced as a share of the output and a
+    # turn priced at what the run's turns cost (F36: C9 summarized the natively persisted git
+    # diff on "other"'s size-blind numbers and a turn price a third of the real one, and the
+    # agent paged through the original). Same modules as C7.
+    "C10_planner_v4": {**M3, **M1B, **M4},
     # The unmodified harness again, run alongside a later condition: measures drift since the
     # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
     "C0_recheck": {},
     "C0_recheck2": {},  # the same, alongside C8 (a week after C0_recheck)
     "C0_recheck3": {},  # alongside C9
+    "C0_recheck4": {},  # alongside C10
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -74,6 +80,9 @@ PLANNER: dict[str, dict[str, Any]] = {
                       "pessimism": 1.0, "tie_margin": 0.05},
     "C9_planner_v3": {"enabled": True, "priors": "priors_v3.json", "readback": True,
                       "pessimism": 1.0, "tie_margin": 0.05, "leave_debt": True},
+    "C10_planner_v4": {"enabled": True, "priors": "priors_v4.json", "readback": True,
+                       "pessimism": 1.0, "tie_margin": 0.05, "leave_debt": True,
+                       "relative_expand": True, "measured_turn": True},
 }
 
 

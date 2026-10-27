@@ -6,49 +6,63 @@
     "p_expand": 0.3077,
     "expand_tokens": 3313.8,
     "expand_calls": 1.0,
-    "n": 26
+    "n": 26,
+    "p_fail": 0.0,
+    "n_fail": 24
    },
    "other": {
     "ratio": 0.05,
     "p_expand": 0.8,
     "expand_tokens": 11855.5,
     "expand_calls": 3.5,
-    "n": 15
+    "n": 15,
+    "p_fail": 0.0,
+    "n_fail": 11
    },
    "test_output": {
     "ratio": 0.124,
     "p_expand": 0.2105,
     "expand_tokens": 360.2,
     "expand_calls": 1.0,
-    "n": 19
+    "n": 19,
+    "p_fail": 0.0,
+    "n_fail": 19
    },
    "doc": {
     "ratio": 0.4203,
     "p_expand": 0.7692,
     "expand_tokens": 9816.9,
     "expand_calls": 2.5,
-    "n": 26
+    "n": 26,
+    "p_fail": 0.1,
+    "n_fail": 10
    },
    "log": {
     "ratio": 0.7538,
     "p_expand": 0.0769,
     "expand_tokens": 3863.0,
     "expand_calls": 1.0,
-    "n": 13
+    "n": 13,
+    "p_fail": 0.0,
+    "n_fail": 8
    },
    "search": {
     "ratio": 0.4762,
     "p_expand": 0.5,
     "expand_tokens": 731.0,
     "expand_calls": 1.0,
-    "n": 2
+    "n": 2,
+    "p_fail": 0.0,
+    "n_fail": 2
    },
    "*": {
     "ratio": 0.2729,
     "p_expand": 0.4554,
     "expand_tokens": 8068.4,
     "expand_calls": 2.3,
-    "n": 101
+    "n": 101,
+    "p_fail": 0.0139,
+    "n_fail": 72
    }
   },
   "m4_offload": {
@@ -57,56 +71,72 @@
     "p_expand": 0.0,
     "expand_tokens": 0.0,
     "expand_calls": 0.0,
-    "n": 10
+    "n": 10,
+    "p_fail": 0.0,
+    "n_fail": 10
    },
    "test_output": {
     "ratio": 0.1293,
     "p_expand": 0.5556,
     "expand_tokens": 1411.6,
     "expand_calls": 1.6,
-    "n": 9
+    "n": 9,
+    "p_fail": 0.0,
+    "n_fail": 9
    },
    "readback": {
     "ratio": 0.9962,
     "p_expand": 1.0,
     "expand_tokens": 10914.6,
     "expand_calls": 1.0,
-    "n": 5
+    "n": 5,
+    "p_fail": 0.0,
+    "n_fail": 5
    },
    "code": {
     "ratio": 0.9946,
     "p_expand": 0.0,
     "expand_tokens": 0.0,
     "expand_calls": 0.0,
-    "n": 1
+    "n": 1,
+    "p_fail": 0.0,
+    "n_fail": 1
    },
    "doc": {
     "ratio": 0.2997,
     "p_expand": 0.6316,
     "expand_tokens": 9942.4,
     "expand_calls": 1.58,
-    "n": 19
+    "n": 19,
+    "p_fail": 0.1,
+    "n_fail": 10
    },
    "log": {
     "ratio": 0.3588,
     "p_expand": 0.0345,
     "expand_tokens": 2484.0,
     "expand_calls": 1.0,
-    "n": 29
+    "n": 29,
+    "p_fail": 0.0,
+    "n_fail": 19
    },
    "search": {
     "ratio": 0.5613,
     "p_expand": 0.25,
     "expand_tokens": 2442.0,
     "expand_calls": 1.0,
-    "n": 8
+    "n": 8,
+    "p_fail": 0.2,
+    "n_fail": 5
    },
    "*": {
     "ratio": 0.4659,
     "p_expand": 0.3086,
     "expand_tokens": 7532.3,
     "expand_calls": 1.4,
-    "n": 81
+    "n": 81,
+    "p_fail": 0.0377,
+    "n_fail": 53
    }
   },
   "m3_delegate": {
@@ -115,35 +145,45 @@
     "p_expand": 0.6667,
     "expand_tokens": 14636.4,
     "expand_calls": 1.5,
-    "n": 18
+    "n": 18,
+    "p_fail": 0.0,
+    "n_fail": 10
    },
    "doc": {
     "ratio": 0.0875,
     "p_expand": 0.2857,
     "expand_tokens": 11352.6,
     "expand_calls": 1.0,
-    "n": 56
+    "n": 56,
+    "p_fail": 0.04,
+    "n_fail": 25
    },
    "search": {
     "ratio": 0.0729,
     "p_expand": 0.0,
     "expand_tokens": 0.0,
     "expand_calls": 0.0,
-    "n": 6
+    "n": 6,
+    "p_fail": 0.0,
+    "n_fail": 5
    },
    "log": {
     "ratio": 0.1622,
     "p_expand": 0.0,
     "expand_tokens": 0.0,
     "expand_calls": 0.0,
-    "n": 14
+    "n": 14,
+    "p_fail": 0.0,
+    "n_fail": 7
    },
    "*": {
     "ratio": 0.0899,
     "p_expand": 0.2979,
     "expand_tokens": 12760.0,
     "expand_calls": 1.21,
-    "n": 94
+    "n": 94,
+    "p_fail": 0.0213,
+    "n_fail": 47
    }
   }
  },
@@ -153,14 +193,18 @@
    "p_expand": 0.6102,
    "expand_tokens": 24338.8,
    "expand_calls": 2.06,
-   "n": 59
+   "n": 59,
+   "p_fail": 0.0,
+   "n_fail": 0
   },
   "*": {
    "ratio": 0.0338,
    "p_expand": 0.6102,
    "expand_tokens": 24338.8,
    "expand_calls": 2.06,
-   "n": 59
+   "n": 59,
+   "p_fail": 0.0,
+   "n_fail": 0
   }
  },
  "leave": {
@@ -169,53 +213,68 @@
    "p_expand": 0.0,
    "expand_tokens": 0.0,
    "expand_calls": 0.0,
-   "n": 18
+   "n": 18,
+   "p_fail": 0.0,
+   "n_fail": 15
   },
   "readback": {
    "ratio": 1.0,
    "p_expand": 0.3462,
    "expand_tokens": 10727.4,
    "expand_calls": 1.0,
-   "n": 52
+   "n": 52,
+   "p_fail": 0.0,
+   "n_fail": 32
   },
   "code": {
    "ratio": 1.0,
    "p_expand": 0.0,
    "expand_tokens": 0.0,
    "expand_calls": 0.0,
-   "n": 32
+   "n": 32,
+   "p_fail": 0.0,
+   "n_fail": 31
   },
   "doc": {
    "ratio": 1.0,
    "p_expand": 0.3981,
    "expand_tokens": 9218.2,
    "expand_calls": 1.59,
-   "n": 103
+   "n": 103,
+   "p_fail": 0.02,
+   "n_fail": 50
   },
   "log": {
    "ratio": 1.0,
    "p_expand": 0.0,
    "expand_tokens": 0.0,
    "expand_calls": 0.0,
-   "n": 34
+   "n": 34,
+   "p_fail": 0.0,
+   "n_fail": 23
   },
   "search": {
    "ratio": 1.0,
    "p_expand": 0.0,
    "expand_tokens": 0.0,
    "expand_calls": 0.0,
-   "n": 10
+   "n": 10,
+   "p_fail": 0.1667,
+   "n_fail": 6
   },
   "*": {
    "ratio": 1.0,
    "p_expand": 0.2369,
    "expand_tokens": 9678.7,
    "expand_calls": 1.41,
-   "n": 249
+   "n": 249,
+   "p_fail": 0.0128,
+   "n_fail": 156
   }
  },
  "worker_usd_per_token": 5.435e-07,
  "worker_seconds": 22.8,
  "remaining_calls": 3.49,
- "source": "runs\\full-cc\\prism.sqlite, runs\\pilot-20261013\\prism.sqlite, runs\\pilot-20261014-logtriage\\prism.sqlite"
+ "run_usd": 0.2404,
+ "source": "C:\\Users\\fahme\\OneDrive\\Documents\\prism-project\\runs\\full-cc\\prism.sqlite, C:\\Users\\fahme\\OneDrive\\Documents\\prism-project\\runs\\pilot-20261013\\prism.sqlite, C:\\Users\\fahme\\OneDrive\\Documents\\prism-project\\runs\\pilot-20261014-logtriage\\prism.sqlite"
 }

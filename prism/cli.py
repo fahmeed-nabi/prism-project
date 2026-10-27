@@ -130,13 +130,16 @@ def _planner_calibrate(args: argparse.Namespace) -> int:
     for module, by in sorted(priors.options.items()):
         for cls, p in sorted(by.items()):
             print(f"{module:<14} {cls:<12} n={p.n:<4} ratio={p.ratio:.2f} p_expand={p.p_expand:.2f} "
-                  f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
+                  f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f} "
+                  f"p_fail={p.p_fail:.2f} ({p.n_fail} runs)")
     for label, table in (("native leave", priors.native), ("leave", priors.leave)):
         for cls, p in sorted(table.items()):
             print(f"{label:<14} {cls:<12} n={p.n:<4} p_expand={p.p_expand:.2f} "
-                  f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
+                  f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f} "
+                  f"p_fail={p.p_fail:.2f} ({p.n_fail} runs)")
     print(f"worker ${priors.worker_usd_per_token * 1e6:.3f}/MTok, {priors.worker_seconds}s per call; "
-          f"{priors.remaining_calls} main calls remain after a tool result\nwrote {out}")
+          f"{priors.remaining_calls} main calls remain after a tool result; a run costs "
+          f"${priors.run_usd:.3f}\nwrote {out}")
     return 0
 
 
@@ -147,7 +150,8 @@ def _planner_replay(args: argparse.Namespace) -> int:
 
     decs = [d for p in _store_paths(args.runs) for d in decisions(p, args.condition)]
     kw = {"readback": args.readback, "tie_margin": args.tie_margin, "pessimism": args.pessimism,
-          "leave_debt": args.leave_debt}
+          "leave_debt": args.leave_debt, "failure_usd": args.failure_usd,
+          "relative_expand": args.relative_expand, "measured_turn": args.measured_turn}
     if args.loto:
         result = leave_one_task_out(decs, _store_paths(args.calibrate_from or args.runs), **kw)
         title = "Leave-one-task-out priors"
@@ -156,7 +160,9 @@ def _planner_replay(args: argparse.Namespace) -> int:
         result = compare(decs, lambda _task: planner)
         title = f"Priors {planner.priors.source}"
     print(markdown(result, f"{title} (readback={args.readback}, tie_margin={args.tie_margin}, "
-                           f"pessimism={args.pessimism}, leave_debt={args.leave_debt})"))
+                           f"pessimism={args.pessimism}, leave_debt={args.leave_debt}, "
+                           f"failure_usd={args.failure_usd}, relative_expand={args.relative_expand}, "
+                           f"measured_turn={args.measured_turn})"))
     return 0
 
 
@@ -235,6 +241,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="v2: z of the upper bound on p_expand; unmeasured classes read back in full")
     pr.add_argument("--leave-debt", action="store_true",
                     help="v3: charge leaving an output alone for its own measured re-reads")
+    pr.add_argument("--failure-usd", type=float, default=0.0,
+                    help="price of a wrong answer, times each option's measured failure rate (F30)")
+    pr.add_argument("--relative-expand", action="store_true",
+                    help="price an expansion as the measured share of the output, times its size (F36)")
+    pr.add_argument("--measured-turn", action="store_true",
+                    help="price one more turn at what the run's recent main-model calls cost (F36)")
     pr.set_defaults(fn=_planner_replay)
     bf = b.add_parser("backfill-targets",
                       help="fill tool_call targets/sources from Claude Code transcripts (runs before 2026-10-21)")

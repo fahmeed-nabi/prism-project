@@ -53,8 +53,25 @@ Replay of the 75 C7 decisions (8 tasks). "Agree" counts decisions that match wha
 
 Why C9 keeps v2's pessimism: without it (v3 priors, leave term only) M3 also takes the second diff read-back and `lock_leak`'s 13K-token log reads on 0 of 14 measured re-reads; the fail-safe rule leaves those until they are measured.
 
+### F34: Priced at a run's cost, measured failure rates are a tie-breaker, not a driver
+
+The cost model now has the term F30 asked for. `calibrate` measures, per (module, class) and for leave, the share of runs that answered wrong among the runs the option acted in; a wrong answer is a run-level outcome, so it is charged to every option that acted in that run. The `failure_usd` option prices it; the suggested price is the mean cost of a run ($0.24), since a wrong answer wastes the run. It is off in C9, so C9 stays the clean test of the leave term.
+
+What the 395 runs measure (runs, not outputs):
+
+| | M1b summarize | M3 delegate | M4 offload | Left alone |
+|---|---|---|---|---|
+| doc | 0.10 (10) | 0.05 (20) | 0.10 (10) | 0.02 (50) |
+| search | 0.00 (small) | 0.00 (6) | 0.20 (5) | 0.17 (6) |
+| log, code, data, read-back | 0.00 | 0.00 | 0.00 | 0.00 |
+
+- **On documents it changes nothing.** M1b and M4 each add $0.024 to a decision, M3 $0.012, leave $0.005: recovery debt already ranks the lossy modules below M3 there (F32), and the replay with `failure_usd` 0.24 makes the same 43/75 in-sample choices as C9 on every document. The term records F30 without having to decide anything by it.
+- **Where it does act, the evidence is one run.** M4's 0.20 on search output and leave's 0.17 are one wrong answer each in a cell of 5–6 runs; they move four small search outputs (2.2–3.0K tokens) between M4, M1b and leave. Those are the term's only in-sample effects.
+- **Why it prices measured means, even under `pessimism`.** An upper bound on 0 of 20 runs is 4.5% at z = 1, which at $0.24 is $0.011, more than the entire saving on a 3K-token output. With it, the replay abandoned M4 on five of `log_triage`'s eight logs and M3 on the diff read-back, both measured-good decisions, for a risk the data cannot distinguish from zero. A rare-event rate measured on 10–20 runs per cell cannot carry an upper bound at this price; the term charges what was observed and says so.
+
+The term earns its place when failures are measured at scale, or when a wrong answer is priced at what it costs the user rather than what it cost the benchmark. Both are policy inputs the model now takes.
+
 ## Next
 
 - **C9 live** against a same-time baseline on the eight output-heavy tasks: [plans/planner-v3-cc.json](../../plans/planner-v3-cc.json), 80 runs. The predictions above are what to check: `sla_credit` close to M3 alone (−34%), `doc_qa` close to M3 alone (−62%), `diff_review` at least C7's −36%, and whether M1b on the persisted diff costs more than leaving it.
-- **Price correctness (F30):** a per-(module, class) wrong-answer rate, from the single-module runs, next to recovery debt.
-- **The report's Planner-action column (F27).**
+- **Priors from end-to-end outcomes:** the single-module conditions now cover eleven tasks; a module's measured effect per content class is a candidate prior beside the token accounting.

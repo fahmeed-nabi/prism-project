@@ -39,6 +39,25 @@ v3 option (off by default):
               debt is priced at its mean even under ``pessimism``: the upper bound and the
               full-read-back fallback express doubt about acting, not about the no-op
 
+v4 option (off by default):
+  failure_usd  the price of a wrong answer. Each option is charged it times its measured chance
+               of one (``p_fail``: the share of runs that answered wrong among those where the
+               module rewrote that class, or where that class was left alone; F30). The suggested
+               price is the mean cost of a run (``priors.run_usd``): a wrong answer wastes the
+               run. Measured means only, even under ``pessimism`` (see ``Planner.fail``)
+
+  Cost(a) += failure_usd * p_fail(a)
+
+  relative_expand  price an expansion as the measured share of the output it recovers
+                   (``expand_ratio``) times this output's size, instead of the class's absolute
+                   mean. A class pools outputs of every size (diffs of 3K and 25K tokens), and
+                   recovery scales with what was hidden (F36)
+  measured_turn    price one more main-model call at what the run's recent calls cost (gateway
+                   telemetry, ``Prices.turn_usd``) instead of a cache read of the context plus
+                   300 output tokens. Live, a turn costs about three times the formula: the
+                   formula has no cache writes in it (F36). Every expansion is a turn, so this is
+                   what makes paging through a summarized diff as dear as it is
+
 Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
 the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
 """
@@ -78,26 +97,30 @@ class Option:
     keep_usd: float
     action_usd: float
     debt_usd: float
+    fail_usd: float = 0.0  # the chance of a wrong answer, priced (failure_usd)
 
     @property
     def cost(self) -> float:
-        return self.keep_usd + self.action_usd + self.debt_usd
+        return self.keep_usd + self.action_usd + self.debt_usd + self.fail_usd
 
     def as_dict(self) -> dict[str, Any]:
         return {"module": self.module or "leave", "tokens": round(self.tokens),
                 "cost_usd": round(self.cost, 5), "keep": round(self.keep_usd, 5),
-                "action": round(self.action_usd, 5), "debt": round(self.debt_usd, 5)}
+                "action": round(self.action_usd, 5), "debt": round(self.debt_usd, 5),
+                "fail": round(self.fail_usd, 5)}
 
 
 @dataclass
 class Prices:
-    """Per-token dollars for the run's main model, as this run is actually billed."""
+    """Per-token dollars for the run's main model, as this run is actually billed, and what one
+    of its recent main-model turns actually cost (``turn_usd``: the mean over the last three)."""
 
     p_in: float
     p_out: float
     p_read: float
     write_mult: float
     context: int
+    turn_usd: float = 0.0
 
     @classmethod
     def for_session(cls, s: Session, until: float | None = None) -> Prices:
@@ -109,8 +132,10 @@ class Prices:
         one_hour = any((r["cache_write_1h"] or 0) > 0 for r in mains[-3:])
         ctx = sum((last or {}).get(k) or 0 for k in ("input_tokens", "cache_write_5m",
                                                       "cache_write_1h", "cache_read"))
+        turn = sum(r["cost_usd"] or 0 for r in mains[-3:]) / len(mains[-3:]) if mains else 0.0
         return cls(p.input / 1e6, p.output / 1e6, p.cache_read / 1e6,
-                   p.write_1h_mult if one_hour else p.write_5m_mult, ctx or DEFAULT_CONTEXT)
+                   p.write_1h_mult if one_hour else p.write_5m_mult, ctx or DEFAULT_CONTEXT,
+                   round(turn, 6))
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -119,7 +144,8 @@ class Prices:
 class Planner:
     def __init__(self, priors: Priors | None = None, latency_usd_per_s: float = 0.0005,
                  horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
-                 pessimism: float = 0.0, leave_debt: bool = False):
+                 pessimism: float = 0.0, leave_debt: bool = False, failure_usd: float = 0.0,
+                 relative_expand: bool = False, measured_turn: bool = False):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
@@ -127,6 +153,9 @@ class Planner:
         self.tie_margin = tie_margin
         self.pessimism = pessimism
         self.leave_debt = leave_debt
+        self.failure_usd = failure_usd
+        self.relative_expand = relative_expand
+        self.measured_turn = measured_turn
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -134,44 +163,66 @@ class Planner:
         return tokens * pr.p_in * (pr.write_mult + self.horizon * pr.p_read / pr.p_in)
 
     def one_more_turn(self, pr: Prices) -> float:
+        """An extra main-model call: what the run's recent calls cost (measured_turn), else a
+        cache read of the context plus a short output. The formula omits what a turn also
+        writes to the cache (the last output, the new tool result, at the 1h write rate), and
+        in live runs under-prices a turn about threefold (F36)."""
+        if self.measured_turn and pr.turn_usd > 0:
+            return pr.turn_usd
         return pr.context * pr.p_read + TURN_OUTPUT_TOKENS * pr.p_out
 
     def debt(self, p_expand: float, tokens: float, calls: float, pr: Prices) -> float:
         return p_expand * (self.keep(tokens, pr) + calls * self.one_more_turn(pr))
 
+    def expand_tokens(self, prior: Prior, n: int) -> float:
+        """Tokens an expansion recovers: the measured mean, or (relative_expand) the measured
+        share of the output that was hidden, times this output's size."""
+        return prior.expand_ratio * n if self.relative_expand else prior.expand_tokens
+
     def prior_debt(self, prior: Prior, n: int, pr: Prices) -> float:
         """Expected recovery debt under ``prior``: its mean, or (pessimism) an upper bound, with
         a never-observed expansion priced as reading the whole output back in one call."""
+        tokens = self.expand_tokens(prior, n)
         if self.pessimism <= 0:
-            return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
-        tokens, calls = (prior.expand_tokens, prior.expand_calls) if prior.expand_tokens else (n, 1.0)
+            return self.debt(prior.p_expand, tokens, prior.expand_calls, pr)
+        tokens, calls = (tokens, prior.expand_calls) if tokens else (n, 1.0)
         return self.debt(upper_bound(prior.p_expand, prior.n, self.pessimism), tokens, calls, pr)
 
-    def leave_prior_debt(self, cls: str, pr: Prices) -> float:
+    def leave_prior_debt(self, cls: str, n: int, pr: Prices) -> float:
         """The re-reads an output left alone gets anyway (v3); 0 when the option is off."""
         if not self.leave_debt:
             return 0.0
         prior = self.priors.get_leave(cls, strict=self.pessimism > 0)
-        return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
+        return self.debt(prior.p_expand, self.expand_tokens(prior, n), prior.expand_calls, pr)
+
+    def fail(self, prior: Prior) -> float:
+        """The chance of a wrong answer under ``prior``, priced at ``failure_usd``. Always the
+        measured mean, pessimism or not: a wrong answer is a rare event measured on ~10-20 runs
+        per cell, and an upper bound on 0 of 20 (4.5% at z = 1) priced at a run's cost outweighs
+        the whole saving on a small output, so no module could act on one. Zero observed
+        failures price as zero; a never-measured class borrows the module's average."""
+        return self.failure_usd * prior.p_fail if self.failure_usd > 0 else 0.0
 
     def price(self, n: int, cls: str, kind: str, visible: int | None, modules: list[str],
               pr: Prices) -> list[Option]:
         """Every option for an output of ``n`` tokens, cheapest first."""
+        strict = self.pessimism > 0
+        leave_fail = self.fail(self.priors.get_leave(cls, strict=strict))
         if visible is not None and visible < n:  # the harness already shows only a preview
             leave = Option("", visible, self.keep(visible, pr), 0.0,
-                           self.prior_debt(self.priors.get_native(kind), n, pr))
+                           self.prior_debt(self.priors.get_native(kind), n, pr), leave_fail)
         else:
-            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, pr))
+            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, n, pr), leave_fail)
         opts = [leave]
         for name in modules:
-            prior = self.priors.get(name, cls, strict=self.pessimism > 0)
+            prior = self.priors.get(name, cls, strict=strict)
             tokens = prior.ratio * n
             action = 0.0
             if name == "m3_delegate":
                 action = (self.priors.worker_usd_per_token * n
                           + self.latency_usd_per_s * self.priors.worker_seconds)
             opts.append(Option(name, tokens, self.keep(tokens, pr), action,
-                               self.prior_debt(prior, n, pr)))
+                               self.prior_debt(prior, n, pr), self.fail(prior)))
         return sorted(opts, key=lambda o: o.cost)
 
     def classify(self, res: ToolResult) -> str:
@@ -223,7 +274,9 @@ class Planner:
               base_class=content_class(res.call, res.text), tokens=n, native_visible=visible,
               readback=bool(res.meta.get("native_readback")), chosen=chosen,
               tie_margin=self.tie_margin, pessimism=self.pessimism, leave_debt=self.leave_debt,
-              prices=pr.as_dict(), options=[o.as_dict() for o in opts])
+              failure_usd=self.failure_usd, relative_expand=self.relative_expand,
+              measured_turn=self.measured_turn, prices=pr.as_dict(),
+              options=[o.as_dict() for o in opts])
         return out
 
 

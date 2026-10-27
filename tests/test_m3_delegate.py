@@ -28,6 +28,13 @@ def test_content_classes():
     assert content_class(ToolCall("Bash", {"command": "cat logs/api.log"}, "c", "shell"), "x") == "log"
     assert content_class(ToolCall("Bash", {"command": "python -m pytest -q"}, "c", "shell"), "x") == "test_output"
     assert content_class(ToolCall("Grep", {"pattern": "x"}, "c", "search"), "x") == "search"
+    # a diff command's output, whatever paths the command names (F36); a diff read back from a
+    # persisted .txt file keeps its file class
+    for cmd in ("git diff HEAD~1 HEAD", "git diff v2.0 v2.1 -- acme/accounts.py acme/audits.py",
+                "git show HEAD", "cd repo && git log -p -3", "diff -u a.py b.py"):
+        assert content_class(ToolCall("Bash", {"command": cmd}, "c", "shell"), "diff --git") == "diff", cmd
+    assert content_class(ToolCall("Bash", {"command": "git status && git diffstat.py"}, "c", "shell"), "") == "code"
+    assert content_class(ToolCall("Read", {"file_path": "/s/tool-results/b1.txt"}, "c", "read"), "diff --git") == "doc"
 
 
 def test_task_class_policy(make_session):
