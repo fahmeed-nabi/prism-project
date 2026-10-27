@@ -40,7 +40,9 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] M5 result cache: exact vs. workspace-aware (pointer / diff / stale-safe)
 - [x] **Planner v1 (C7)** (`prism/planner/`): §6.3 myopic cost model (keep tokens + action cost + expected recovery debt), priors per (module, content class) measured from 237 live runs (`prism planner calibrate`), prices and cache TTL from the run's telemetry, native-aware "leave" (reproduces the matrix routing rules), native tool search on MCP tasks. Every decision logged as a `plan` event
 - [x] **Planner analysis** ([results](results/2026-10-19-planner-v1.md), F24–F28): significant savings on all five output-heavy tasks, but on average a tie with the naive stack (−33% vs. −31%; hindsight best −44%); decision audit of all 44 decisions; LOTO over all of them (v1 16/44, v2 25/44 with every change → leave)
-- [ ] **Fix the debt term (F25, confirmed out of sample by F29)**: leaving an output is never charged for re-reads, so delegation is overcharged (C7 trails M3 alone by 21–26 points on doc_qa and diff_review, and leaves every `sla_credit` document alone where M3 saves 34%). `tool_call` events now record targets (done 2026-10-21); next: measure leave's re-read rate per class and charge modules only the excess; consider priors calibrated on end-to-end outcomes per (module, class)
+- [x] **Fix the debt term (F25, confirmed out of sample by F29)**: leaving an output is never charged for re-reads, so delegation is overcharged (C7 trails M3 alone by 21–26 points on doc_qa and diff_review, and leaves every `sla_credit` document alone where M3 saves 34%). Done 2026-10-27 ([results](results/2026-10-27-planner-v3-replay.md), F32–F33): tool-call targets and source keys backfilled for all 423 runs from the Claude Code transcripts (`prism bench backfill-targets`); `calibrate` measures leave's own re-read rate per class (documents left alone are re-read 40% of the time, delegated ones 29%); **Planner v3 (C9)** = v2 + `leave_debt` on `priors_v3.json`. Replay: every `sla_credit` document now delegated, in sample and LOTO
+- [ ] **C9 live** vs. a same-time baseline (C0_recheck3) on the eight output-heavy tasks: [plans/planner-v3-cc.json](../plans/planner-v3-cc.json), 80 runs
+- [ ] Priors calibrated on end-to-end outcomes per (module, class) (the single-module conditions now cover eleven tasks)
 - [ ] **Price correctness (F30)**: M1b/M4/stack answered wrong in 3 of 15 `sla_credit` runs (baseline and M3: 0 of 10). Add a per-(module, class) failure rate to the cost model and a recovery-failure metric to the report
 - [ ] Report: a Planner-action column, so cells with no decisions behind them are flagged (F27)
 - [x] **Decision replay** (`prism planner replay`): prices logged decisions again under other priors, including leave-one-task-out (LOTO). v1 holds 19/19 in-sample but only 7/19 out of sample, and 8 of the 12 changes act on borrowed beliefs (e.g. M1b on docs, the worst option on doc_qa): each content class was measured on essentially one task
@@ -52,8 +54,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] A second task per content class, so savings can transfer out of sample (LOTO fell back to leave on log, doc and read-back outputs): `lock_leak` (log), `sla_credit` (doc, three documents), `api_changes` (diff); answers and decoys verified in tests
 - [x] Report: subagent use per cell and deltas among runs without subagents (repo_qa's cost is bimodal on the agent's own choice to spawn one); `--baseline C0_recheck`
 - [x] New tasks with C0, C1, C3, C4, C6, C7, C8: 105/105 runs, Oct 19–20 ([results](results/2026-10-21-new-tasks.md), F29–F31). Neither Planner saves significantly out of sample; M3 alone does on two of three tasks
-- [ ] C8 + a same-time baseline on the original tasks: held until the F25 fix (replay already predicts more "leave" decisions there)
-- [ ] Planner v2 candidates left: per-class native priors (log tool args)
+- [~] C8 + a same-time baseline on the original tasks: superseded by C9 (v3 includes v2's options)
+- [ ] Per-class native priors (tool args are logged now; native read-back is measured on shell output only)
 
 ## 3. PrismBench
 
