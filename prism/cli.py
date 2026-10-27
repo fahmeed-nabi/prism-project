@@ -137,6 +137,10 @@ def _planner_calibrate(args: argparse.Namespace) -> int:
             print(f"{label:<14} {cls:<12} n={p.n:<4} p_expand={p.p_expand:.2f} "
                   f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f} "
                   f"p_fail={p.p_fail:.2f} ({p.n_fail} runs)")
+    for module, by in sorted(priors.outcomes.items()):
+        for cls, o in sorted(by.items()):
+            print(f"{'outcome':<14} {module:<12} {cls:<12} {o.usd_per_mtok:+8.2f} $/MTok "
+                  f"(se {o.se_per_mtok:.2f}, {o.runs} runs, {o.tokens:,.0f} tokens)")
     print(f"worker ${priors.worker_usd_per_token * 1e6:.3f}/MTok, {priors.worker_seconds}s per call; "
           f"{priors.remaining_calls} main calls remain after a tool result; a run costs "
           f"${priors.run_usd:.3f}\nwrote {out}")
@@ -151,7 +155,8 @@ def _planner_replay(args: argparse.Namespace) -> int:
     decs = [d for p in _store_paths(args.runs) for d in decisions(p, args.condition)]
     kw = {"readback": args.readback, "tie_margin": args.tie_margin, "pessimism": args.pessimism,
           "leave_debt": args.leave_debt, "failure_usd": args.failure_usd,
-          "relative_expand": args.relative_expand, "measured_turn": args.measured_turn}
+          "relative_expand": args.relative_expand, "measured_turn": args.measured_turn,
+          "outcome_priors": args.outcome_priors}
     if args.loto:
         result = leave_one_task_out(decs, _store_paths(args.calibrate_from or args.runs), **kw)
         title = "Leave-one-task-out priors"
@@ -162,7 +167,7 @@ def _planner_replay(args: argparse.Namespace) -> int:
     print(markdown(result, f"{title} (readback={args.readback}, tie_margin={args.tie_margin}, "
                            f"pessimism={args.pessimism}, leave_debt={args.leave_debt}, "
                            f"failure_usd={args.failure_usd}, relative_expand={args.relative_expand}, "
-                           f"measured_turn={args.measured_turn})"))
+                           f"measured_turn={args.measured_turn}, outcome_priors={args.outcome_priors})"))
     return 0
 
 
@@ -247,6 +252,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="price an expansion as the measured share of the output, times its size (F36)")
     pr.add_argument("--measured-turn", action="store_true",
                     help="price one more turn at what the run's recent main-model calls cost (F36)")
+    pr.add_argument("--outcome-priors", action="store_true",
+                    help="v5: price a module by its measured end-to-end effect on the class (F37)")
     pr.set_defaults(fn=_planner_replay)
     bf = b.add_parser("backfill-targets",
                       help="fill tool_call targets/sources from Claude Code transcripts (runs before 2026-10-21)")
