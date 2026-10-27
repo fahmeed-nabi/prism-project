@@ -285,8 +285,67 @@ def test_leave_debt_charges_the_no_op_for_its_own_rereads(session):
 
 def test_runtime_passes_v3_option(make_session, store):
     s = make_session(modules={"m4_offload": {}})
-    s.config.planner = {"enabled": True, "leave_debt": True}
-    assert Runtime.build(s, ALL, layer="tool").planner.leave_debt is True
+    s.config.planner = {"enabled": True, "leave_debt": True, "failure_usd": 0.3}
+    p = Runtime.build(s, ALL, layer="tool").planner
+    assert p.leave_debt is True and p.failure_usd == 0.3
+
+
+# -- correctness priced (F30) ---------------------------------------------------------------------
+def test_calibrate_measures_failure_rates_per_run(store):
+    """A wrong answer is a run's outcome, attributed to every (module, class) that acted in it."""
+    import json
+
+    runs = {"sla_credit.C4_offload.claude_code.r0.a": False, "sla_credit.C4_offload.claude_code.r1.b": True,
+            "sla_credit.C0_baseline.claude_code.r0.c": True, "doc_qa.C0_baseline.claude_code.r0.d": None}
+    for rid in runs:
+        store.register_run(rid, config={}, meta={})
+        store.log_request(rid, role="main", model="claude-sonnet-4-6", status=200, input_tokens=1,
+                          cache_write_5m=0, cache_write_1h=0, cache_read=0, output_tokens=1, cost_usd=0.2)
+        _call(store, rid, "t1", "/w/contract.md", 6000)
+        if "C4_offload" in rid:
+            store.put_artifact(f"ref_{rid[-1]}", rid, "m4_offload", "read:/w/contract.md", words(6000))
+            store.log_event(rid, "transform", "m4_offload", call_id="t1", tokens_before=6000,
+                            tokens_after=2000, ref=f"ref_{rid[-1]}")
+    lines = [json.dumps({"run_id": rid, "success": ok, "aborted": None}) for rid, ok in runs.items() if ok is not None]
+    lines.append(json.dumps({"run_id": "x.C0.h.r0.e", "aborted": "stalled", "success": True}))  # no outcome
+    from pathlib import Path
+
+    (Path(store.path).parent / "results.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    p = calibrate([store.path])
+    m4 = p.options["m4_offload"]["doc"]
+    assert (m4.p_fail, m4.n_fail) == (0.5, 2) and p.options["m4_offload"]["*"].n_fail == 2
+    assert (p.leave["doc"].p_fail, p.leave["doc"].n_fail) == (0.0, 1)  # the doc_qa run has no outcome
+    assert p.run_usd == pytest.approx(0.2)
+    assert p.get("m4_offload", "log", strict=True).p_fail == 0.5  # unmeasured: the module's average
+
+
+FAIL_PRIORS = Priors(
+    options={"m1b_pd_out": {"doc": Prior(ratio=0.4, p_expand=0.0, expand_tokens=0, expand_calls=0, n=10,
+                                         p_fail=0.1, n_fail=10)},
+             "m3_delegate": {"doc": Prior(ratio=0.05, p_expand=0.0, expand_tokens=0, expand_calls=0, n=10,
+                                          p_fail=0.0, n_fail=10)}},
+    leave={"doc": Prior(ratio=1.0, p_expand=0.0, expand_tokens=0, expand_calls=0, n=20, p_fail=0.05, n_fail=20)},
+    worker_usd_per_token=0.5e-6, worker_seconds=25, remaining_calls=3.4, run_usd=0.3)
+
+
+def test_failure_usd_prices_the_chance_of_a_wrong_answer(session):
+    res = res_for("Read", {"file_path": "/w/contract.md"}, "read", words(7000))
+    mods = [Stub("m1b_pd_out"), Stub("m3_delegate")]
+    off = Planner(FAIL_PRIORS).options(res, session, mods)[1]
+    assert all(o.fail_usd == 0.0 for o in off)
+    on = Planner(FAIL_PRIORS, failure_usd=0.3)
+    opts = {o.module or "leave": o for o in on.options(res, session, mods)[1]}
+    assert opts["m1b_pd_out"].fail_usd == pytest.approx(0.03)  # 10% of a $0.30 run
+    assert opts["m3_delegate"].fail_usd == 0.0 and opts["leave"].fail_usd == pytest.approx(0.015)
+    assert opts["m1b_pd_out"].cost == opts["m1b_pd_out"].keep_usd + 0.03
+    # pessimism: an upper bound on a module's measured rate, the mean for the no-op
+    pess = Planner(FAIL_PRIORS, failure_usd=0.3, pessimism=1.0)
+    bound = {o.module or "leave": o for o in pess.options(res, session, mods)[1]}
+    assert bound["m1b_pd_out"].fail_usd > 0.03 and bound["m3_delegate"].fail_usd > 0.0
+    assert bound["leave"].fail_usd == pytest.approx(0.015)
+    on.decide(res, session, mods)
+    ev = session.store.events(session.run_id, "plan")[-1]["data"]
+    assert ev["failure_usd"] == 0.3 and all("fail" in o for o in ev["options"])
 
 
 def test_calibrate_counts_readbacks_apart_and_excludes_runs(make_session, store):

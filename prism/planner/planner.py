@@ -39,6 +39,16 @@ v3 option (off by default):
               debt is priced at its mean even under ``pessimism``: the upper bound and the
               full-read-back fallback express doubt about acting, not about the no-op
 
+v4 option (off by default):
+  failure_usd  the price of a wrong answer. Each option is charged it times its measured chance
+               of one (``p_fail``: the share of runs that answered wrong among those where the
+               module rewrote that class, or where that class was left alone; F30). The suggested
+               price is the mean cost of a run (``priors.run_usd``): a wrong answer wastes the
+               run. Under ``pessimism`` a module's measured rate is taken at its upper bound and
+               the no-op's at its mean, as for recovery
+
+  Cost(a) += failure_usd * p_fail(a)
+
 Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
 the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
 """
@@ -78,15 +88,17 @@ class Option:
     keep_usd: float
     action_usd: float
     debt_usd: float
+    fail_usd: float = 0.0  # the chance of a wrong answer, priced (failure_usd)
 
     @property
     def cost(self) -> float:
-        return self.keep_usd + self.action_usd + self.debt_usd
+        return self.keep_usd + self.action_usd + self.debt_usd + self.fail_usd
 
     def as_dict(self) -> dict[str, Any]:
         return {"module": self.module or "leave", "tokens": round(self.tokens),
                 "cost_usd": round(self.cost, 5), "keep": round(self.keep_usd, 5),
-                "action": round(self.action_usd, 5), "debt": round(self.debt_usd, 5)}
+                "action": round(self.action_usd, 5), "debt": round(self.debt_usd, 5),
+                "fail": round(self.fail_usd, 5)}
 
 
 @dataclass
@@ -119,7 +131,7 @@ class Prices:
 class Planner:
     def __init__(self, priors: Priors | None = None, latency_usd_per_s: float = 0.0005,
                  horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
-                 pessimism: float = 0.0, leave_debt: bool = False):
+                 pessimism: float = 0.0, leave_debt: bool = False, failure_usd: float = 0.0):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
@@ -127,6 +139,7 @@ class Planner:
         self.tie_margin = tie_margin
         self.pessimism = pessimism
         self.leave_debt = leave_debt
+        self.failure_usd = failure_usd
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -154,24 +167,36 @@ class Planner:
         prior = self.priors.get_leave(cls, strict=self.pessimism > 0)
         return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
 
+    def fail(self, prior: Prior, mean: bool = False) -> float:
+        """The chance of a wrong answer under ``prior``, priced at ``failure_usd``: its mean, or
+        (pessimism, and measured) an upper bound. A never-measured rate is the borrowed average."""
+        if self.failure_usd <= 0:
+            return 0.0
+        p = prior.p_fail
+        if self.pessimism > 0 and not mean and prior.n_fail > 0:
+            p = upper_bound(p, prior.n_fail, self.pessimism)
+        return self.failure_usd * p
+
     def price(self, n: int, cls: str, kind: str, visible: int | None, modules: list[str],
               pr: Prices) -> list[Option]:
         """Every option for an output of ``n`` tokens, cheapest first."""
+        strict = self.pessimism > 0
+        leave_fail = self.fail(self.priors.get_leave(cls, strict=strict), mean=True)
         if visible is not None and visible < n:  # the harness already shows only a preview
             leave = Option("", visible, self.keep(visible, pr), 0.0,
-                           self.prior_debt(self.priors.get_native(kind), n, pr))
+                           self.prior_debt(self.priors.get_native(kind), n, pr), leave_fail)
         else:
-            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, pr))
+            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, pr), leave_fail)
         opts = [leave]
         for name in modules:
-            prior = self.priors.get(name, cls, strict=self.pessimism > 0)
+            prior = self.priors.get(name, cls, strict=strict)
             tokens = prior.ratio * n
             action = 0.0
             if name == "m3_delegate":
                 action = (self.priors.worker_usd_per_token * n
                           + self.latency_usd_per_s * self.priors.worker_seconds)
             opts.append(Option(name, tokens, self.keep(tokens, pr), action,
-                               self.prior_debt(prior, n, pr)))
+                               self.prior_debt(prior, n, pr), self.fail(prior)))
         return sorted(opts, key=lambda o: o.cost)
 
     def classify(self, res: ToolResult) -> str:
@@ -223,7 +248,8 @@ class Planner:
               base_class=content_class(res.call, res.text), tokens=n, native_visible=visible,
               readback=bool(res.meta.get("native_readback")), chosen=chosen,
               tie_margin=self.tie_margin, pessimism=self.pessimism, leave_debt=self.leave_debt,
-              prices=pr.as_dict(), options=[o.as_dict() for o in opts])
+              failure_usd=self.failure_usd, prices=pr.as_dict(),
+              options=[o.as_dict() for o in opts])
         return out
 
 

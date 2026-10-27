@@ -19,6 +19,13 @@ the ``native`` population instead, and outputs that a module could not have take
 ``LEAVE_MIN_TOKENS``, failed, Prism's own tools) are left out, so leave is measured on the
 outputs the Planner actually decides on.
 
+``p_fail`` (the Planner's ``failure_usd`` option, F30): the share of runs that ended with a wrong
+answer among the runs in which a module rewrote an output of that class, and among the runs in
+which an output of that class was left alone. A wrong answer is a run-level outcome (from the
+bench's ``results.jsonl`` next to the store, or a ``run_end`` event), so it is attributed to
+every (module, class) that acted in the run; ``n_fail`` counts runs, not outputs. ``run_usd``,
+the mean cost of a run, is the suggested price of a wrong answer: the run's spend is lost.
+
 A rewrite of an output that read back a persisted file (a ``native_expand`` call) is counted
 under the content class ``readback`` instead of its own class (the Planner's v2 option); before
 v2 such read-backs counted as docs, since Claude Code persists outputs as ``.txt`` files.
@@ -49,6 +56,8 @@ class Prior:
     expand_tokens: float = 4000.0
     expand_calls: float = 2.0
     n: int = 0
+    p_fail: float = 0.0  # share of runs with a wrong answer
+    n_fail: int = 0  # runs that share was measured on
 
 
 @dataclass
@@ -59,17 +68,19 @@ class Priors:
     worker_usd_per_token: float = 0.3e-6
     worker_seconds: float = 15.0
     remaining_calls: float = 3.0
+    run_usd: float = 0.0  # mean cost of a run: the suggested price of a wrong answer
     source: str = "defaults"
 
     def get(self, module: str, cls: str, strict: bool = False) -> Prior:
         """The prior for ``module`` on ``cls``; else the module's average over all classes, or
-        (``strict``) an unmeasured prior (n = 0) that carries only that average's ratio."""
+        (``strict``) an unmeasured prior (n = 0) that carries only that average's ratio and
+        failure rate."""
         by_cls = self.options.get(module, {})
         if cls in by_cls:
             return by_cls[cls]
         avg = by_cls.get("*") or Prior()
         return Prior(ratio=avg.ratio, p_expand=1.0, expand_tokens=0.0, expand_calls=0.0,
-                     n=0) if strict else avg
+                     n=0, p_fail=avg.p_fail, n_fail=0) if strict else avg
 
     def get_native(self, cls: str) -> Prior:
         return self.native.get(cls) or self.native.get("*") or Prior(ratio=1.0, p_expand=0.5)
@@ -99,7 +110,33 @@ class Priors:
                    leave={c: Prior(**v) for c, v in d.get("leave", {}).items()},
                    worker_usd_per_token=d["worker_usd_per_token"],
                    worker_seconds=d.get("worker_seconds", 15.0),
-                   remaining_calls=d["remaining_calls"], source=d.get("source", str(p)))
+                   remaining_calls=d["remaining_calls"], run_usd=d.get("run_usd", 0.0),
+                   source=d.get("source", str(p)))
+
+
+def outcomes(store_path: Path) -> dict[str, bool]:
+    """``{run_id: answered correctly}`` for the store's runs: from the bench's ``results.jsonl``
+    beside it (aborted runs have no outcome), else from ``run_end`` events."""
+    out: dict[str, bool] = {}
+    results = store_path.parent / "results.jsonl"
+    if results.is_file():
+        for line in results.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if r.get("run_id") and not r.get("aborted") and "success" in r:
+                out[r["run_id"]] = bool(r["success"])
+    st = Store(store_path)
+    for run_id, data in st._conn().execute("SELECT run_id, data FROM events WHERE kind='run_end'"):
+        d = json.loads(data)
+        if run_id not in out and not d.get("aborted") and "success" in d:
+            out[run_id] = bool(d["success"])
+    return out
+
+
+def _fail_rate(rows: list[bool]) -> tuple[float, int]:
+    return (round(sum(1 for ok in rows if not ok) / len(rows), 4), len(rows)) if rows else (0.0, 0)
 
 
 def call_from_source(source: str) -> ToolCall:
@@ -158,11 +195,15 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
     by_option: dict[tuple[str, str], list[dict]] = defaultdict(list)
     by_native: dict[str, list[dict]] = defaultdict(list)
     by_leave: dict[str, list[dict]] = defaultdict(list)
+    # run outcomes per (module or "leave", class or "*"): a run counts once per key it touched
+    fails: dict[tuple[str, str], list[bool]] = defaultdict(list)
+    run_costs: list[float] = []
     worker_usd = worker_tokens = 0.0
     worker_ms: list[float] = []
     remaining: list[int] = []
     for path in stores:
         st = Store(Path(path))
+        known = outcomes(Path(path))
         for (run_id,) in st._conn().execute("SELECT run_id FROM runs").fetchall():
             if exclude is not None and exclude(run_id):
                 continue
@@ -170,6 +211,9 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
             reqs = [r for r in st.requests(run_id) if r["status"] == 200]
             mains = sorted(r["ts"] for r in reqs if r["role"] == "main")
             worker_usd += sum(r["cost_usd"] or 0 for r in reqs if r["role"] == "worker")
+            if run_id in known:
+                run_costs.append(sum(r["cost_usd"] or 0 for r in reqs))
+            touched: set[tuple[str, str]] = set()
             results = {e["data"].get("call_id"): e for e in ev if e["kind"] == "tool_result"}
             for e in results.values():
                 remaining.append(sum(1 for t in mains if t > e["ts"]))
@@ -188,6 +232,7 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
             readbacks = {e["data"].get("call_id") for e in ev if e["kind"] == "native_expand"}
             for cls, row in _left_alone(ev, results, readbacks):
                 by_leave[cls].append(row)
+                touched |= {("leave", cls), ("leave", "*")}
             for e in ev:
                 if e["kind"] != "transform" or not e["data"].get("tokens_before"):
                     continue
@@ -205,6 +250,10 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
                 by_option[(e["module"], cls)].append({
                     "before": d["tokens_before"], "after": d["tokens_after"],
                     "debt_tokens": debt.get(ref, 0.0), "calls": calls.get(ref, 0)})
+                touched |= {(e["module"], cls), (e["module"], "*")}
+            if run_id in known:
+                for key in touched:
+                    fails[key].append(known[run_id])
             # native offload left alone: did the agent read the persisted file back?
             native_reads = [e for e in ev if e["kind"] == "native_expand"]
             transformed = {e["data"].get("call_id") for e in ev if e["kind"] == "transform"}
@@ -228,8 +277,12 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
     leave = {k: _summarize(v) for k, v in by_leave.items()}
     if by_leave:
         leave["*"] = _summarize([r for rs in by_leave.values() for r in rs])
+    for module, by_cls in [*options.items(), ("leave", leave)]:
+        for cls, prior in by_cls.items():
+            prior.p_fail, prior.n_fail = _fail_rate(fails.get((module, cls), []))
     return Priors(options=dict(options), native=native, leave=leave,
                   worker_usd_per_token=round(worker_usd / worker_tokens, 10) if worker_tokens else 0.3e-6,
                   worker_seconds=round(statistics.fmean(worker_ms) / 1000, 1) if worker_ms else 15.0,
                   remaining_calls=round(statistics.fmean(remaining), 2) if remaining else 3.0,
+                  run_usd=round(statistics.fmean(run_costs), 4) if run_costs else 0.0,
                   source=", ".join(str(s) for s in stores))
