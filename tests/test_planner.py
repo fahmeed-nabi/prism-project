@@ -225,6 +225,70 @@ def test_replay_reproduces_logged_decisions(make_session, store):
     assert other.agree == 1 and [new for _, new in other.changed] == ["leave"]
 
 
+# -- v3: leave priced for its own re-reads (F25) -------------------------------------------------
+def _call(store, rid, cid, path, tokens, **result):
+    store.log_event(rid, "tool_call", "", call_id=cid, tool="Read", tool_kind="read", target=path,
+                    source=f"read:{path}")
+    store.log_event(rid, "tool_result", "", call_id=cid, tool="Read", tool_kind="read", tokens=tokens,
+                    **result)
+
+
+def test_calibrate_measures_rereads_of_outputs_left_alone(store):
+    rid = "doc_qa.C0_baseline.claude_code.r0.a"
+    store.register_run(rid, config={}, meta={})
+    _call(store, rid, "t1", "/w/guide.md", 4000)  # left alone, read again below (3000 tokens)
+    _call(store, rid, "t2", "/w/other.md", 5000)  # left alone, never re-read
+    _call(store, rid, "t3", "/w/guide.md", 3000)  # the re-read; itself never re-read
+    _call(store, rid, "t4", "/w/tiny.md", 500)  # below the modules' thresholds: not a decision
+    _call(store, rid, "t5", "/w/dump.txt", 9000, native_persisted=True)  # the native population
+    _call(store, rid, "t6", "/w/code.py", 6000)
+    store.log_event(rid, "transform", "m4_offload", call_id="t6", tokens_before=6000, tokens_after=600,
+                    ref="r6")  # rewritten: a module's row, not leave's
+    p = calibrate([store.path])
+    assert p.leave["doc"] == Prior(ratio=1.0, p_expand=round(1 / 3, 4), expand_tokens=3000.0,
+                                   expand_calls=1.0, n=3)
+    assert "code" not in p.leave and p.leave["*"].n == 3
+    assert p.get_leave("doc").n == 3 and p.get_leave("log").n == 3  # borrows the average
+    assert p.get_leave("log", strict=True) == Prior(ratio=1.0, p_expand=0.0, expand_tokens=0.0,
+                                                    expand_calls=0.0, n=0)
+
+
+LEAVE_PRIORS = Priors(
+    options={"m3_delegate": {"doc": Prior(ratio=0.05, p_expand=0.5, expand_tokens=12000, expand_calls=1.3,
+                                          n=30)}},
+    leave={"doc": Prior(ratio=1.0, p_expand=0.5, expand_tokens=12000, expand_calls=1.3, n=60),
+           "*": Prior(ratio=1.0, p_expand=0.5, expand_tokens=12000, expand_calls=1.3, n=60)},
+    worker_usd_per_token=0.5e-6, worker_seconds=25, remaining_calls=3.4)
+
+
+def test_leave_debt_charges_the_no_op_for_its_own_rereads(session):
+    """A 7K-token document (sla_credit's size, F29): under v1/v2 the worker's fixed cost plus the
+    whole p_expand loses to leaving it; once leave pays for the same re-reads, M3 wins."""
+    res = res_for("Read", {"file_path": "/w/contract.md"}, "read", words(7000))
+    m3 = [Stub("m3_delegate")]
+    v2 = Planner(LEAVE_PRIORS, readback=True, pessimism=1.0, tie_margin=0.05)
+    assert v2.options(res, session, m3)[1][0].module == ""
+    v3 = Planner(LEAVE_PRIORS, readback=True, pessimism=1.0, tie_margin=0.05, leave_debt=True)
+    opts = v3.options(res, session, m3)[1]
+    leave = next(o for o in opts if not o.module)
+    assert opts[0].module == "m3_delegate" and leave.debt_usd > 0
+    # pessimism doubts the action, not the no-op: leave's debt is its mean
+    assert leave.debt_usd == pytest.approx(v3.debt(0.5, 12000, 1.3, Prices.for_session(session)))
+    # an unmeasured class is not charged under pessimism, and borrows the average without it
+    log = res_for("Bash", {"command": "cat logs/api.log"}, "shell", words(7000))
+    assert v3.leave_prior_debt(v3.classify(log), Prices.for_session(session)) == 0.0
+    lenient = Planner(LEAVE_PRIORS, leave_debt=True)
+    assert lenient.leave_prior_debt("log", Prices.for_session(session)) == leave.debt_usd
+    v3.decide(res, session, m3)
+    assert session.store.events(session.run_id, "plan")[-1]["data"]["leave_debt"] is True
+
+
+def test_runtime_passes_v3_option(make_session, store):
+    s = make_session(modules={"m4_offload": {}})
+    s.config.planner = {"enabled": True, "leave_debt": True}
+    assert Runtime.build(s, ALL, layer="tool").planner.leave_debt is True
+
+
 def test_calibrate_counts_readbacks_apart_and_excludes_runs(make_session, store):
     for rid in ("doc_qa.C3.claude_code.r0.a", "diff_review.C3.claude_code.r0.b"):
         store.register_run(rid, config={}, meta={})

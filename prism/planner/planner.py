@@ -31,6 +31,14 @@ v2 options (off by default, so ``{"enabled": true}`` stays v1):
               replay: each content class was measured on essentially one task, and borrowed
               averages chose actions the held-out data shows are the worst (doc_qa: M1b)
 
+v3 option (off by default):
+  leave_debt  charge leaving an output alone for the re-reads it gets anyway (``priors.leave``,
+              measured per content class with the same source-key rule as a module's re-reads),
+              so a module pays only for the recovery its rewrite adds. Without it, a module's
+              whole p_expand counts against it and delegation is overcharged (F25, F29). Leave's
+              debt is priced at its mean even under ``pessimism``: the upper bound and the
+              full-read-back fallback express doubt about acting, not about the no-op
+
 Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
 the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
 """
@@ -111,13 +119,14 @@ class Prices:
 class Planner:
     def __init__(self, priors: Priors | None = None, latency_usd_per_s: float = 0.0005,
                  horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
-                 pessimism: float = 0.0):
+                 pessimism: float = 0.0, leave_debt: bool = False):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
         self.readback = readback
         self.tie_margin = tie_margin
         self.pessimism = pessimism
+        self.leave_debt = leave_debt
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -138,6 +147,13 @@ class Planner:
         tokens, calls = (prior.expand_tokens, prior.expand_calls) if prior.expand_tokens else (n, 1.0)
         return self.debt(upper_bound(prior.p_expand, prior.n, self.pessimism), tokens, calls, pr)
 
+    def leave_prior_debt(self, cls: str, pr: Prices) -> float:
+        """The re-reads an output left alone gets anyway (v3); 0 when the option is off."""
+        if not self.leave_debt:
+            return 0.0
+        prior = self.priors.get_leave(cls, strict=self.pessimism > 0)
+        return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
+
     def price(self, n: int, cls: str, kind: str, visible: int | None, modules: list[str],
               pr: Prices) -> list[Option]:
         """Every option for an output of ``n`` tokens, cheapest first."""
@@ -145,7 +161,7 @@ class Planner:
             leave = Option("", visible, self.keep(visible, pr), 0.0,
                            self.prior_debt(self.priors.get_native(kind), n, pr))
         else:
-            leave = Option("", n, self.keep(n, pr), 0.0, 0.0)
+            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, pr))
         opts = [leave]
         for name in modules:
             prior = self.priors.get(name, cls, strict=self.pessimism > 0)
@@ -206,8 +222,8 @@ class Planner:
               tool=res.call.tool, tool_kind=res.call.kind, content_class=cls,
               base_class=content_class(res.call, res.text), tokens=n, native_visible=visible,
               readback=bool(res.meta.get("native_readback")), chosen=chosen,
-              tie_margin=self.tie_margin, pessimism=self.pessimism, prices=pr.as_dict(),
-              options=[o.as_dict() for o in opts])
+              tie_margin=self.tie_margin, pessimism=self.pessimism, leave_debt=self.leave_debt,
+              prices=pr.as_dict(), options=[o.as_dict() for o in opts])
         return out
 
 

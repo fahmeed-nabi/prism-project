@@ -125,7 +125,8 @@ class Runtime:
                                  horizon=pcfg.get("horizon"),
                                  readback=pcfg.get("readback", False),
                                  tie_margin=pcfg.get("tie_margin", 0.0),
-                                 pessimism=pcfg.get("pessimism", 0.0))
+                                 pessimism=pcfg.get("pessimism", 0.0),
+                                 leave_debt=pcfg.get("leave_debt", False))
         return rt
 
     def report_unavailable(self) -> None:
