@@ -44,10 +44,14 @@ v4 option (off by default):
                of one (``p_fail``: the share of runs that answered wrong among those where the
                module rewrote that class, or where that class was left alone; F30). The suggested
                price is the mean cost of a run (``priors.run_usd``): a wrong answer wastes the
-               run. Under ``pessimism`` a module's measured rate is taken at its upper bound and
-               the no-op's at its mean, as for recovery
+               run. Measured means only, even under ``pessimism`` (see ``Planner.fail``)
 
   Cost(a) += failure_usd * p_fail(a)
+
+  relative_expand  price an expansion as the measured share of the output it recovers
+                   (``expand_ratio``) times this output's size, instead of the class's absolute
+                   mean. A class pools outputs of every size (diffs of 3K and 25K tokens), and
+                   recovery scales with what was hidden (F36)
 
 Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
 the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
@@ -131,7 +135,8 @@ class Prices:
 class Planner:
     def __init__(self, priors: Priors | None = None, latency_usd_per_s: float = 0.0005,
                  horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
-                 pessimism: float = 0.0, leave_debt: bool = False, failure_usd: float = 0.0):
+                 pessimism: float = 0.0, leave_debt: bool = False, failure_usd: float = 0.0,
+                 relative_expand: bool = False):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
@@ -140,6 +145,7 @@ class Planner:
         self.pessimism = pessimism
         self.leave_debt = leave_debt
         self.failure_usd = failure_usd
+        self.relative_expand = relative_expand
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -152,41 +158,45 @@ class Planner:
     def debt(self, p_expand: float, tokens: float, calls: float, pr: Prices) -> float:
         return p_expand * (self.keep(tokens, pr) + calls * self.one_more_turn(pr))
 
+    def expand_tokens(self, prior: Prior, n: int) -> float:
+        """Tokens an expansion recovers: the measured mean, or (relative_expand) the measured
+        share of the output that was hidden, times this output's size."""
+        return prior.expand_ratio * n if self.relative_expand else prior.expand_tokens
+
     def prior_debt(self, prior: Prior, n: int, pr: Prices) -> float:
         """Expected recovery debt under ``prior``: its mean, or (pessimism) an upper bound, with
         a never-observed expansion priced as reading the whole output back in one call."""
+        tokens = self.expand_tokens(prior, n)
         if self.pessimism <= 0:
-            return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
-        tokens, calls = (prior.expand_tokens, prior.expand_calls) if prior.expand_tokens else (n, 1.0)
+            return self.debt(prior.p_expand, tokens, prior.expand_calls, pr)
+        tokens, calls = (tokens, prior.expand_calls) if tokens else (n, 1.0)
         return self.debt(upper_bound(prior.p_expand, prior.n, self.pessimism), tokens, calls, pr)
 
-    def leave_prior_debt(self, cls: str, pr: Prices) -> float:
+    def leave_prior_debt(self, cls: str, n: int, pr: Prices) -> float:
         """The re-reads an output left alone gets anyway (v3); 0 when the option is off."""
         if not self.leave_debt:
             return 0.0
         prior = self.priors.get_leave(cls, strict=self.pessimism > 0)
-        return self.debt(prior.p_expand, prior.expand_tokens, prior.expand_calls, pr)
+        return self.debt(prior.p_expand, self.expand_tokens(prior, n), prior.expand_calls, pr)
 
-    def fail(self, prior: Prior, mean: bool = False) -> float:
-        """The chance of a wrong answer under ``prior``, priced at ``failure_usd``: its mean, or
-        (pessimism, and measured) an upper bound. A never-measured rate is the borrowed average."""
-        if self.failure_usd <= 0:
-            return 0.0
-        p = prior.p_fail
-        if self.pessimism > 0 and not mean and prior.n_fail > 0:
-            p = upper_bound(p, prior.n_fail, self.pessimism)
-        return self.failure_usd * p
+    def fail(self, prior: Prior) -> float:
+        """The chance of a wrong answer under ``prior``, priced at ``failure_usd``. Always the
+        measured mean, pessimism or not: a wrong answer is a rare event measured on ~10-20 runs
+        per cell, and an upper bound on 0 of 20 (4.5% at z = 1) priced at a run's cost outweighs
+        the whole saving on a small output, so no module could act on one. Zero observed
+        failures price as zero; a never-measured class borrows the module's average."""
+        return self.failure_usd * prior.p_fail if self.failure_usd > 0 else 0.0
 
     def price(self, n: int, cls: str, kind: str, visible: int | None, modules: list[str],
               pr: Prices) -> list[Option]:
         """Every option for an output of ``n`` tokens, cheapest first."""
         strict = self.pessimism > 0
-        leave_fail = self.fail(self.priors.get_leave(cls, strict=strict), mean=True)
+        leave_fail = self.fail(self.priors.get_leave(cls, strict=strict))
         if visible is not None and visible < n:  # the harness already shows only a preview
             leave = Option("", visible, self.keep(visible, pr), 0.0,
                            self.prior_debt(self.priors.get_native(kind), n, pr), leave_fail)
         else:
-            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, pr), leave_fail)
+            leave = Option("", n, self.keep(n, pr), 0.0, self.leave_prior_debt(cls, n, pr), leave_fail)
         opts = [leave]
         for name in modules:
             prior = self.priors.get(name, cls, strict=strict)
@@ -248,8 +258,8 @@ class Planner:
               base_class=content_class(res.call, res.text), tokens=n, native_visible=visible,
               readback=bool(res.meta.get("native_readback")), chosen=chosen,
               tie_margin=self.tie_margin, pessimism=self.pessimism, leave_debt=self.leave_debt,
-              failure_usd=self.failure_usd, prices=pr.as_dict(),
-              options=[o.as_dict() for o in opts])
+              failure_usd=self.failure_usd, relative_expand=self.relative_expand,
+              prices=pr.as_dict(), options=[o.as_dict() for o in opts])
         return out
 
 

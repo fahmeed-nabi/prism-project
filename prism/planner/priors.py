@@ -19,6 +19,10 @@ the ``native`` population instead, and outputs that a module could not have take
 ``LEAVE_MIN_TOKENS``, failed, Prism's own tools) are left out, so leave is measured on the
 outputs the Planner actually decides on.
 
+``expand_ratio`` (the Planner's ``relative_expand`` option, F36): the recovered tokens as a share
+of the output they came from, beside the absolute mean. Recovery scales with what was hidden; a
+25K-token diff and a 3K-token one pooled in one class share an absolute mean but not a ratio.
+
 ``p_fail`` (the Planner's ``failure_usd`` option, F30): the share of runs that ended with a wrong
 answer among the runs in which a module rewrote an output of that class, and among the runs in
 which an output of that class was left alone. A wrong answer is a run-level outcome (from the
@@ -58,6 +62,7 @@ class Prior:
     n: int = 0
     p_fail: float = 0.0  # share of runs with a wrong answer
     n_fail: int = 0  # runs that share was measured on
+    expand_ratio: float = 0.0  # tokens recovered per expanded rewrite, as a share of the output
 
 
 @dataclass
@@ -156,7 +161,9 @@ def _summarize(rows: list[dict]) -> Prior:
         p_expand=round(len(expanded) / len(rows), 4),
         expand_tokens=round(statistics.fmean(r["debt_tokens"] for r in expanded), 1) if expanded else 0.0,
         expand_calls=round(statistics.fmean(r["calls"] for r in expanded), 2) if expanded else 0.0,
-        n=len(rows))
+        n=len(rows),
+        expand_ratio=round(statistics.fmean(r["debt_tokens"] / r["before"] for r in expanded), 4)
+        if expanded else 0.0)
 
 
 def _is_prism_tool(tool: str) -> bool:
