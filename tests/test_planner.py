@@ -58,29 +58,51 @@ class DelegateStub(Stub):
 MODULES = [Stub("m1b_pd_out"), DelegateStub("m3_delegate"), Stub("m4_offload")]
 
 
-@pytest.mark.parametrize(("res", "winner"), [
+V4 = {"priors": "priors_v4.json", "readback": True, "pessimism": 1.0, "tie_margin": 0.05,
+      "leave_debt": True, "relative_expand": True, "measured_turn": True}  # C10 (conditions.PLANNER)
+
+
+@pytest.mark.parametrize(("res", "winner", "cfg"), [
     # long prose -> delegate (F18: doc_qa)
-    (res_for("Read", {"file_path": "/w/handbook/tariff.md"}, "read", words(15000)), "m3_delegate"),
+    (res_for("Read", {"file_path": "/w/handbook/tariff.md"}, "read", words(15000)), "m3_delegate", {}),
     # grep over logs -> offload (F18: log_triage)
-    (res_for("Bash", {"command": "grep -n config logs/api.log"}, "shell", words(3000)), "m4_offload"),
+    (res_for("Bash", {"command": "grep -n config logs/api.log"}, "shell", words(3000)), "m4_offload", {}),
     # a data-heavy source file -> PD-Out (F18: suite_fix)
-    (res_for("Read", {"file_path": "/w/tests/test_intake.py"}, "read", words(9000)), "m1b_pd_out"),
-    # a large output the harness already offloaded -> leave it (F20/F22: diff_review)
+    (res_for("Read", {"file_path": "/w/tests/test_intake.py"}, "read", words(9000)), "m1b_pd_out", {}),
+    # a large diff the harness already offloaded -> leave it (F20/F22/F36: diff_review). The v1
+    # priors have no diff class (it was "other", and borrowed) and price recovery size-blind; v4
     (res_for("Bash", {"command": "git diff HEAD~1 HEAD"}, "shell", words(25000),
-             {"native_visible_tokens": 575}), "leave"),
+             {"native_visible_tokens": 575}), "leave", V4),
     # failing tests, natively offloaded under the wrapper -> PD-Out, not offload (F21: bug_fix)
     (res_for("Bash", {"command": "python -m unittest discover -s tests"}, "shell", words(10000),
-             {"native_visible_tokens": 575}), "m1b_pd_out"),
+             {"native_visible_tokens": 575}), "m1b_pd_out", {}),
 ])
-def test_default_priors_pick_the_full_matrix_winner(session, res, winner):
-    _, opts = Planner().options(res, session, [m for m in MODULES if m.eligible(res, session)])
-    assert (opts[0].module or "leave") == winner, [o.as_dict() for o in opts]
+def test_measured_priors_pick_the_full_matrix_winner(session, res, winner, cfg):
+    planner = Planner(Priors.load(cfg.get("priors")), **{k: v for k, v in cfg.items() if k != "priors"})
+    _, opts = planner.options(res, session, [m for m in MODULES if m.eligible(res, session)])
+    assert planner.choice(opts) == winner, [o.as_dict() for o in opts]
 
 
 def test_prices_follow_the_run(session, store):
     pr = Prices.for_session(session)
     assert pr.write_mult == 2.0 and pr.context == 40003  # 1-hour cache writes, last request size
     assert pr.p_in == pytest.approx(3e-6) and pr.p_read == pytest.approx(0.3e-6)
+    assert pr.turn_usd == pytest.approx(0.02)  # what the run's recent main-model calls cost
+
+
+def test_measured_turn_prices_a_call_at_what_the_run_pays(session, store):
+    """The formula (a cache read of the context plus 300 output tokens) has no cache writes in
+    it; live turns cost about three times as much (F36)."""
+    for cost in (0.04, 0.05):
+        store.log_request(session.run_id, role="main", model="claude-sonnet-4-6", status=200, input_tokens=3,
+                          cache_write_5m=0, cache_write_1h=2500, cache_read=40000, output_tokens=400, cost_usd=cost)
+    pr = Prices.for_session(session)
+    assert pr.turn_usd == pytest.approx((0.02 + 0.04 + 0.05) / 3, abs=1e-6)
+    formula, measured = Planner(), Planner(measured_turn=True)
+    assert formula.one_more_turn(pr) == pytest.approx(pr.context * pr.p_read + 300 * pr.p_out)
+    assert measured.one_more_turn(pr) == pr.turn_usd > formula.one_more_turn(pr)
+    assert measured.one_more_turn(Prices(3e-6, 1.5e-5, 3e-7, 2.0, 30_000)) == formula.one_more_turn(
+        Prices(3e-6, 1.5e-5, 3e-7, 2.0, 30_000))  # nothing measured yet: the formula
 
 
 def test_decide_applies_cheapest_and_falls_through_when_a_module_declines(session):
@@ -126,7 +148,7 @@ def test_calibrate_measures_ratio_expansion_and_native_readback(make_session, st
     store.log_event("cal", "tool_result", "", call_id="t3", tool="Read", tool_kind="read", tokens=6000)
     p = calibrate([store.path])
     assert p.options["m4_offload"]["doc"] == Prior(ratio=0.25, p_expand=1.0, expand_tokens=2000.0,
-                                                   expand_calls=2.0, n=1)
+                                                   expand_calls=2.0, n=1, expand_ratio=0.5)
     assert p.native["shell"].p_expand == 1.0 and p.native["shell"].expand_tokens == 6000
     p.save(tmp_path / "p.json")
     assert Priors.load(tmp_path / "p.json").options["m4_offload"]["doc"].ratio == 0.25
@@ -246,7 +268,7 @@ def test_calibrate_measures_rereads_of_outputs_left_alone(store):
                     ref="r6")  # rewritten: a module's row, not leave's
     p = calibrate([store.path])
     assert p.leave["doc"] == Prior(ratio=1.0, p_expand=round(1 / 3, 4), expand_tokens=3000.0,
-                                   expand_calls=1.0, n=3)
+                                   expand_calls=1.0, n=3, expand_ratio=0.75)
     assert "code" not in p.leave and p.leave["*"].n == 3
     assert p.get_leave("doc").n == 3 and p.get_leave("log").n == 3  # borrows the average
     assert p.get_leave("log", strict=True) == Prior(ratio=1.0, p_expand=0.0, expand_tokens=0.0,
@@ -276,18 +298,42 @@ def test_leave_debt_charges_the_no_op_for_its_own_rereads(session):
     assert leave.debt_usd == pytest.approx(v3.debt(0.5, 12000, 1.3, Prices.for_session(session)))
     # an unmeasured class is not charged under pessimism, and borrows the average without it
     log = res_for("Bash", {"command": "cat logs/api.log"}, "shell", words(7000))
-    assert v3.leave_prior_debt(v3.classify(log), Prices.for_session(session)) == 0.0
+    assert v3.leave_prior_debt(v3.classify(log), 7000, Prices.for_session(session)) == 0.0
     lenient = Planner(LEAVE_PRIORS, leave_debt=True)
-    assert lenient.leave_prior_debt("log", Prices.for_session(session)) == leave.debt_usd
+    assert lenient.leave_prior_debt("log", 7000, Prices.for_session(session)) == leave.debt_usd
     v3.decide(res, session, m3)
     assert session.store.events(session.run_id, "plan")[-1]["data"]["leave_debt"] is True
 
 
 def test_runtime_passes_v3_option(make_session, store):
     s = make_session(modules={"m4_offload": {}})
-    s.config.planner = {"enabled": True, "leave_debt": True, "failure_usd": 0.3}
+    s.config.planner = {"enabled": True, "leave_debt": True, "failure_usd": 0.3, "relative_expand": True,
+                        "measured_turn": True}
     p = Runtime.build(s, ALL, layer="tool").planner
-    assert p.leave_debt is True and p.failure_usd == 0.3
+    assert p.leave_debt is True and p.failure_usd == 0.3 and p.relative_expand is True
+    assert p.measured_turn is True
+
+
+def test_relative_expansion_scales_recovery_with_the_output(session):
+    """One class pools a 25K diff with 3K ones (F36): the absolute mean under-prices recovering the
+    big one and over-prices the small ones; the measured share of the output does neither."""
+    priors = Priors(options={"m1b_pd_out": {"diff": Prior(ratio=0.05, p_expand=1.0, expand_tokens=8000,
+                                                          expand_calls=3, n=20, expand_ratio=0.7)}},
+                    leave={"diff": Prior(ratio=1.0, p_expand=0.0, expand_tokens=0, expand_calls=0, n=10)},
+                    remaining_calls=3.4)
+    pr = Prices.for_session(session)
+    flat, rel = Planner(priors), Planner(priors, relative_expand=True)
+    big = priors.get("m1b_pd_out", "diff")
+    assert rel.prior_debt(big, 25_000, pr) == pytest.approx(flat.debt(1.0, 17_500, 3, pr))
+    assert rel.prior_debt(big, 3_000, pr) == pytest.approx(flat.debt(1.0, 2_100, 3, pr))
+    assert flat.prior_debt(big, 25_000, pr) == flat.prior_debt(big, 3_000, pr)  # size-blind
+    # the leave side scales the same way; a never-observed expansion still reads it all back
+    lv = Priors(leave={"doc": Prior(ratio=1.0, p_expand=0.4, expand_tokens=9000, expand_calls=1.6, n=100,
+                                    expand_ratio=0.5)})
+    p = Planner(lv, leave_debt=True, relative_expand=True)
+    assert p.leave_prior_debt("doc", 6_000, pr) == pytest.approx(p.debt(0.4, 3_000, 1.6, pr))
+    unseen = Planner(priors, relative_expand=True, pessimism=1.0)
+    assert unseen.prior_debt(Prior(p_expand=0.0, expand_tokens=0, expand_calls=0, n=5), 4_000, pr) > 0
 
 
 # -- correctness priced (F30) ---------------------------------------------------------------------
@@ -338,11 +384,11 @@ def test_failure_usd_prices_the_chance_of_a_wrong_answer(session):
     assert opts["m1b_pd_out"].fail_usd == pytest.approx(0.03)  # 10% of a $0.30 run
     assert opts["m3_delegate"].fail_usd == 0.0 and opts["leave"].fail_usd == pytest.approx(0.015)
     assert opts["m1b_pd_out"].cost == opts["m1b_pd_out"].keep_usd + 0.03
-    # pessimism: an upper bound on a module's measured rate, the mean for the no-op
+    # measured means even under pessimism: an upper bound on 0 of 10 would price M3 out of
+    # every small output (see Planner.fail)
     pess = Planner(FAIL_PRIORS, failure_usd=0.3, pessimism=1.0)
-    bound = {o.module or "leave": o for o in pess.options(res, session, mods)[1]}
-    assert bound["m1b_pd_out"].fail_usd > 0.03 and bound["m3_delegate"].fail_usd > 0.0
-    assert bound["leave"].fail_usd == pytest.approx(0.015)
+    same = {o.module or "leave": o for o in pess.options(res, session, mods)[1]}
+    assert [same[k].fail_usd for k in opts] == [opts[k].fail_usd for k in opts]
     on.decide(res, session, mods)
     ev = session.store.events(session.run_id, "plan")[-1]["data"]
     assert ev["failure_usd"] == 0.3 and all("fail" in o for o in ev["options"])
