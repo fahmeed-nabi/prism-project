@@ -44,7 +44,7 @@ from typing import Any
 
 from prism.adapters.base import CLAUDE_CODE
 from prism.core.native import reads_back, record_persisted
-from prism.core.runtime import Runtime
+from prism.core.runtime import Runtime, source_key
 from prism.core.session import Session
 from prism.core.text import estimate_tokens
 from prism.core.types import DecisionKind, ToolCall, ToolResult, classify_tool
@@ -121,7 +121,7 @@ def from_text(tool: str, resp: Any, text: str) -> Any:
 def _pre(rt: Runtime, call: ToolCall) -> dict[str, Any] | None:
     s = rt.session
     s.log("tool_call", "", tool=call.tool, call_id=call.call_id, tool_kind=call.kind,
-          target=call.target())
+          target=call.target(), source=source_key(call))
     if reads_back(s, call, _NATIVE_RESULTS_RE):
         s.log("native_expand", "native_persist", tool=call.tool, call_id=call.call_id)
     d = rt.on_tool_call(call)

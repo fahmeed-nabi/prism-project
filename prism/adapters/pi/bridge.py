@@ -31,7 +31,7 @@ from typing import Any
 from prism.adapters.base import PI
 from prism.core.expand import expand
 from prism.core.native import reads_back, record_persisted
-from prism.core.runtime import Runtime
+from prism.core.runtime import Runtime, source_key
 from prism.core.session import Session
 from prism.core.text import estimate_tokens
 from prism.core.types import DecisionKind, ToolCall, ToolResult, classify_tool
@@ -57,7 +57,7 @@ def handle(msg: dict[str, Any], session: Session | None = None) -> dict[str, Any
 
     if event == "tool_call":
         s.log("tool_call", "", tool=tool, call_id=call.call_id, tool_kind=call.kind,
-              target=call.target())
+              target=call.target(), source=source_key(call))
         if reads_back(s, call):
             s.log("native_expand", "native_persist", tool=tool, call_id=call.call_id)
         d = rt.on_tool_call(call)

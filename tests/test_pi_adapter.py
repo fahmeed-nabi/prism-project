@@ -56,6 +56,7 @@ def test_bridge_detects_readback_of_full_output(make_session, tmp_path):
             "text": "", "full_output_path": str(full), "is_error": False}, s)
     handle({"event": "tool_call", "tool": "read", "call_id": "c2", "input": {"path": str(full)}}, s)
     assert s.store.events(s.run_id, "native_expand")[0]["data"]["call_id"] == "c2"
+    assert s.store.events(s.run_id, "tool_call")[0]["data"]["source"] == f"read:{full}"
     handle({"event": "tool_result", "tool": "read", "call_id": "c2", "input": {"path": str(full)},
             "text": big_text(3000), "is_error": False}, s)
     plans = {e["data"]["call_id"]: e["data"] for e in s.store.events(s.run_id, "plan")}
