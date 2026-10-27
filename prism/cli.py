@@ -131,9 +131,10 @@ def _planner_calibrate(args: argparse.Namespace) -> int:
         for cls, p in sorted(by.items()):
             print(f"{module:<14} {cls:<12} n={p.n:<4} ratio={p.ratio:.2f} p_expand={p.p_expand:.2f} "
                   f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
-    for cls, p in sorted(priors.native.items()):
-        print(f"{'native leave':<14} {cls:<12} n={p.n:<4} p_expand={p.p_expand:.2f} "
-              f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
+    for label, table in (("native leave", priors.native), ("leave", priors.leave)):
+        for cls, p in sorted(table.items()):
+            print(f"{label:<14} {cls:<12} n={p.n:<4} p_expand={p.p_expand:.2f} "
+                  f"expand_tokens={p.expand_tokens:,.0f} expand_calls={p.expand_calls:.1f}")
     print(f"worker ${priors.worker_usd_per_token * 1e6:.3f}/MTok, {priors.worker_seconds}s per call; "
           f"{priors.remaining_calls} main calls remain after a tool result\nwrote {out}")
     return 0
@@ -145,7 +146,8 @@ def _planner_replay(args: argparse.Namespace) -> int:
     from prism.planner.replay import compare, decisions, leave_one_task_out, markdown
 
     decs = [d for p in _store_paths(args.runs) for d in decisions(p, args.condition)]
-    kw = {"readback": args.readback, "tie_margin": args.tie_margin, "pessimism": args.pessimism}
+    kw = {"readback": args.readback, "tie_margin": args.tie_margin, "pessimism": args.pessimism,
+          "leave_debt": args.leave_debt}
     if args.loto:
         result = leave_one_task_out(decs, _store_paths(args.calibrate_from or args.runs), **kw)
         title = "Leave-one-task-out priors"
@@ -154,7 +156,19 @@ def _planner_replay(args: argparse.Namespace) -> int:
         result = compare(decs, lambda _task: planner)
         title = f"Priors {planner.priors.source}"
     print(markdown(result, f"{title} (readback={args.readback}, tie_margin={args.tie_margin}, "
-                           f"pessimism={args.pessimism})"))
+                           f"pessimism={args.pessimism}, leave_debt={args.leave_debt})"))
+    return 0
+
+
+def _bench_backfill(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from prism.bench.backfill import PROJECTS, backfill
+    from prism.core.store import Store
+
+    for p in _store_paths(args.runs):
+        counts = backfill(Store(p), Path(args.projects) if args.projects else PROJECTS)
+        print(f"{p}: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     return 0
 
 
@@ -219,7 +233,14 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--tie-margin", type=float, default=0.0, help="v2: margin a module must beat leave by")
     pr.add_argument("--pessimism", type=float, default=0.0,
                     help="v2: z of the upper bound on p_expand; unmeasured classes read back in full")
+    pr.add_argument("--leave-debt", action="store_true",
+                    help="v3: charge leaving an output alone for its own measured re-reads")
     pr.set_defaults(fn=_planner_replay)
+    bf = b.add_parser("backfill-targets",
+                      help="fill tool_call targets/sources from Claude Code transcripts (runs before 2026-10-21)")
+    bf.add_argument("runs", nargs="+", help="bench out dirs (or prism.sqlite files)")
+    bf.add_argument("--projects", help=r"Claude Code projects dir (default: ~\.claude\projects)")
+    bf.set_defaults(fn=_bench_backfill)
     rp = b.add_parser("report", help="summarize results.jsonl")
     rp.add_argument("results", help="results.jsonl or its directory")
     rp.add_argument("--out", help="write markdown here")
