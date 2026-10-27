@@ -36,6 +36,11 @@ _TEST_OR_BUILD = re.compile(
     r"\b(pytest|unittest|tox|nox|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+test|jest|vitest|mocha|"
     r"cargo\s+(test|build|check)|go\s+(test|build|vet)|make|cmake|mvn|gradle|tsc|eslint|ruff|mypy)\b")
 _PATH_IN_CMD = re.compile(r"[\w./\\-]+\.[A-Za-z0-9]{1,5}\b")
+# A diff command's output is its own class: a summary of a diff sends the agent back for all of
+# it (F36), unlike the shell output it was pooled with as "other". The command decides, not the
+# content, so a persisted diff read back from a file keeps its file class and M3's eligibility
+# (which never covered raw diff output) does not change.
+_DIFF_CMD = re.compile(r"(^|[\s;&|])(git\s+(diff|show|log\s+(-p|--patch))|diff|svn\s+diff|hg\s+diff)\b")
 
 WORKER_SYSTEM = (
     "You read tool output on behalf of a coding agent and report what matters for its task. "
@@ -56,9 +61,12 @@ def _path_of(call: ToolCall) -> str:
 
 
 def content_class(call: ToolCall, text: str) -> str:
-    """code | test_output | data | log | doc | search | other"""
-    if call.kind == "shell" and _TEST_OR_BUILD.search(str(call.args.get("command", ""))):
+    """code | test_output | diff | data | log | doc | search | other"""
+    cmd = str(call.args.get("command", "")) if call.kind == "shell" else ""
+    if cmd and _TEST_OR_BUILD.search(cmd):
         return "test_output"
+    if cmd and _DIFF_CMD.search(cmd):
+        return "diff"
     if call.kind == "search":
         return "search"
     ext = PurePath(_path_of(call)).suffix.lower()
