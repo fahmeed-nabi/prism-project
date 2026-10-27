@@ -3,109 +3,153 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>demo</title>
+<title>Prism demo</title>
 <style>
+/* One brand color (rust = Prism) and one neutral (stone = the unmodified harness). Fonts ship with
+   Windows so the page stays offline: Bahnschrift for headings, labels and numbers, Segoe UI
+   Variable for running text, Cascadia Mono for paths and commands. Spacing is on an 8px grid. */
 :root {
-  --bg: #F5F6F8; --panel: #FFFFFF; --ink: #14213D; --muted: #5B6476; --line: #E2E5EB;
-  --base: #64748B; --prism: #2563C9; --accent: #C2410C; --ok: #15803D; --bad: #B91C1C;
-  --sans: "Segoe UI", "IBM Plex Sans", Inter, system-ui, sans-serif;
+  --bg: #F4F2ED; --panel: #FFFFFF; --ink: #1D1B18; --muted: #67625A; --line: #E4E0D8; --soft: #EFECE6;
+  --base: #8C857A; --base-soft: #CFC9BE; --prism: #B5471B; --prism-dark: #963A15; --prism-soft: #F8EBE4;
+  --ok: #2F6B3A; --bad: #A3261B;
+  --display: Bahnschrift, "DIN Alternate", "D-DIN", Barlow, "Segoe UI", sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", -apple-system, "Helvetica Neue", sans-serif;
   --mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); }
-body { display: grid; grid-template-rows: auto 1fr auto; gap: 14px; padding: 18px 24px; }
-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-h1 { margin: 0; font-size: clamp(20px, 2.1vw, 34px); font-weight: 650; line-height: 1.15; }
-.sub { margin-top: 6px; color: var(--muted); font-size: clamp(13px, 1.05vw, 17px); }
-.clock { text-align: right; white-space: nowrap; }
-.clock .t { font-size: clamp(26px, 2.6vw, 44px); font-weight: 600; font-variant-numeric: tabular-nums; }
-.chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
-        letter-spacing: .04em; background: var(--line); color: var(--muted); }
-.chip.live { background: #FDECEC; color: var(--bad); }
-main { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; min-height: 0; }
-.lane { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
-        display: grid; grid-template-rows: auto auto auto 1fr; gap: 12px; min-height: 0; border-top: 6px solid var(--base); }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--text); }
+body { display: grid; grid-template-rows: auto 1fr auto; gap: 16px; padding: 24px 32px; }
+h1, h2, button, .k, .eyebrow, .v, .t, .mode, .status, .summary, .group, table.cap th { font-family: var(--display); }
+.k, .eyebrow, .group, table.cap th { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+svg.ic { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+         stroke-linecap: round; stroke-linejoin: round; vertical-align: -.125em; }
+.spin { animation: spin 1.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+kbd { font-family: var(--mono); font-size: 11px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); }
+
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
+h1 { margin: 0; font-size: clamp(22px, 2.2vw, 36px); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; }
+.sub { margin-top: 8px; color: var(--muted); font-size: clamp(13px, 1.05vw, 17px); }
+.meta { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; white-space: nowrap; }
+.tabs { display: flex; gap: 24px; }
+.tabs button { font-size: 14px; font-weight: 600; padding: 4px 0; border: 0; border-bottom: 2px solid transparent;
+               background: none; color: var(--muted); cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.tabs button.on { color: var(--ink); border-bottom-color: var(--prism); }
+.clockrow { display: flex; align-items: baseline; gap: 16px; }
+.mode { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: .12em;
+        text-transform: uppercase; color: var(--muted); }
+.mode.live { color: var(--bad); }
+.t { font-size: clamp(28px, 2.8vw, 48px); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; }
+.lane { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--base); border-radius: 6px;
+        padding: 16px 24px; display: grid; grid-template-rows: auto auto auto 1fr; gap: 16px; min-height: 0; }
 .lane.prism { border-top-color: var(--prism); }
-.lane-head { display: flex; justify-content: space-between; align-items: center; }
-.lane-head h2 { margin: 0; font-size: clamp(18px, 1.6vw, 26px); }
-.status { font-weight: 650; font-size: 15px; padding: 4px 12px; border-radius: 999px; background: var(--line); color: var(--muted); }
-.status.running { background: #E8EFFB; color: var(--prism); }
-.status.ok { background: #E7F5EC; color: var(--ok); }
-.status.bad { background: #FDECEC; color: var(--bad); }
-.stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; align-items: end; }
-.stat .k { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
-.stat .v { font-size: clamp(22px, 2.2vw, 38px); font-weight: 650; font-variant-numeric: tabular-nums; }
+.lane-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.lane-head h2 { margin: 0; font-size: clamp(18px, 1.6vw, 26px); font-weight: 600; }
+.status { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.status.running { color: var(--prism); }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--bad); }
+.stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; align-items: end; }
+.stat .v { margin-top: 4px; font-size: clamp(22px, 2.2vw, 38px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.stat .unit { font-size: .45em; font-weight: 400; color: var(--muted); margin-left: 4px; }
 .stat.cost .v { font-size: clamp(34px, 3.6vw, 60px); }
 .lane.prism .stat.cost .v { color: var(--prism); }
-.bar { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
+.bar { height: 8px; background: var(--soft); border-radius: 2px; overflow: hidden; }
 .bar > div { height: 100%; width: 0; background: var(--base); transition: width .4s ease; }
 .lane.prism .bar > div { background: var(--prism); }
 .feed { overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; min-height: 0;
         -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 48px); mask-image: linear-gradient(to bottom, transparent 0, #000 48px); }
-.item { font-size: clamp(13px, 1.02vw, 16px); line-height: 1.35; }
-.tool { display: flex; gap: 10px; align-items: baseline; color: var(--ink); }
-.tool .name { font-weight: 650; min-width: 3.6em; }
-.tool .target { font-family: var(--mono); font-size: .92em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.tag { font-size: .82em; padding: 1px 8px; border-radius: 6px; background: var(--line); color: var(--muted); white-space: nowrap; }
-.tag.big { background: #FFF1E8; color: var(--accent); }
-.plan { border-left: 4px solid var(--accent); background: #FFF8F3; padding: 8px 12px; border-radius: 6px; }
-.plan .what { font-weight: 600; }
-.plan .opts { margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; }
-.opt { font-size: .86em; padding: 1px 8px; border-radius: 6px; background: #fff; border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
-.opt.chosen { border-color: var(--accent); color: var(--accent); font-weight: 650; }
-.done-line { color: var(--muted); font-style: italic; }
-footer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px 6px; position: relative; }
-footer .k { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
-svg { width: 100%; height: clamp(120px, 20vh, 220px); display: block; }
-.axis { stroke: var(--line); stroke-width: 1; }
-.tick { fill: var(--muted); font-size: 12px; font-family: var(--sans); }
-.summary { position: absolute; right: 18px; top: 8px; font-size: clamp(16px, 1.5vw, 24px); font-weight: 650; }
+.item { font-size: clamp(13px, 1.02vw, 16px); line-height: 1.4; }
+.tool { display: flex; gap: 8px; align-items: baseline; }
+.tool .name { font-family: var(--display); font-weight: 600; min-width: 3.6em; }
+.tool .target { font-family: var(--mono); font-size: .9em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.tag { font-size: .82em; padding: 0 8px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.tag.big { background: var(--prism-soft); color: var(--prism); font-weight: 600; }
+.plan { border-left: 4px solid var(--prism); background: var(--prism-soft); padding: 8px 16px; border-radius: 0 4px 4px 0; }
+.plan.transform { border-left-color: var(--base); background: var(--soft); }
+.plan .what { font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.plan .what svg { color: var(--prism); }
+.plan.transform .what svg { color: var(--muted); }
+.plan .choice { color: var(--prism); }
+.plan .opts { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.opt { font-size: .86em; padding: 0 8px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line);
+       color: var(--muted); font-variant-numeric: tabular-nums; }
+.opt.chosen { border-color: var(--prism); color: var(--prism); font-weight: 600; }
+.done-line { color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+
+footer { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 24px 8px; }
+.fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }
+.fhead .left { display: flex; align-items: baseline; gap: 24px; flex-wrap: wrap; }
+.summary { font-size: clamp(16px, 1.5vw, 24px); font-weight: 600; }
 .summary b { color: var(--prism); }
-.ready { position: fixed; inset: 0; background: rgba(245,246,248,.94); display: grid; place-items: center; }
-.ready .box { max-width: 900px; padding: 32px 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; }
-.ready h2 { margin: 0 0 10px; font-size: 30px; }
-.ready p { color: var(--muted); font-size: 18px; line-height: 1.45; }
-.ready button { font: inherit; font-size: 20px; font-weight: 650; padding: 12px 28px; border-radius: 12px; border: 0;
-                background: var(--prism); color: #fff; cursor: pointer; }
+svg#chart { width: 100%; height: clamp(120px, 20vh, 220px); display: block; margin-top: 8px; }
+.axis { stroke: var(--line); stroke-width: 1; }
+.tick { fill: var(--muted); font-size: 12px; font-family: var(--display); }
+
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.legend i.line { height: 3px; border-radius: 0; }
+.legend i.ring { width: 10px; height: 10px; border-radius: 50%; border: 2.5px solid var(--prism); }
+
+/* Ready screen: a full sheet, read left to right: what the agent is asked, then what the room will see */
+.ready { position: fixed; inset: 0; background: var(--bg); overflow: auto; padding: 48px 64px; }
+.ready .sheet { max-width: 1360px; }
+.ready h2 { margin: 8px 0 40px; max-width: 36ch; font-size: clamp(28px, 3vw, 48px); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; }
+.ready .cols { display: grid; grid-template-columns: 1.5fr 1fr; gap: 64px; border-top: 1px solid var(--line); padding-top: 24px; }
+.ready .prompt { margin: 8px 0 0; max-width: 68ch; font-size: clamp(16px, 1.15vw, 22px); line-height: 1.55; }
+.ready .key { list-style: none; margin: 8px 0 40px; padding: 0; display: grid; gap: 16px; }
+.ready .key li { display: grid; grid-template-columns: 16px 1fr; gap: 0 16px; font-size: 17px; line-height: 1.45; }
+.ready .key i { width: 16px; height: 16px; margin-top: 4px; border-radius: 2px; background: var(--base); }
+.ready .key li.prism i { background: var(--prism); }
+.ready .key b { font-family: var(--display); font-weight: 600; }
+.ready .key span { grid-column: 2; color: var(--muted); }
+#go { display: inline-flex; align-items: center; gap: 16px; font-size: 20px; font-weight: 600; padding: 16px 24px;
+      border: 0; border-radius: 6px; background: var(--prism); color: #fff; cursor: pointer; }
+#go:hover { background: var(--prism-dark); }
+#go:focus-visible, .tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#go kbd { color: #fff; border-color: rgba(255, 255, 255, .5); }
 .hidden { display: none !important; }
-.tabs { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
-.tabs button { font: inherit; font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
-               background: var(--panel); color: var(--muted); cursor: pointer; }
-.tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-#bench { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; min-height: 0; grid-row: 2 / 4; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; min-height: 0; overflow: hidden; }
-.panel h2 { margin: 0 0 4px; font-size: clamp(18px, 1.5vw, 24px); }
-.panel .note { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
-.group { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.trow { display: grid; grid-template-columns: 12.5em 1fr; gap: 12px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+
+#bench { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; min-height: 0; grid-row: 2 / 4; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 24px; min-height: 0; overflow: hidden; }
+.panel h2 { margin: 0 0 4px; font-size: clamp(18px, 1.5vw, 24px); font-weight: 600; }
+.panel .note { color: var(--muted); font-size: 14px; line-height: 1.45; margin-bottom: 8px; max-width: 80ch; }
+.panel .legend { margin-top: 8px; }
+.group { margin: 16px 0 4px; }
+.trow { display: grid; grid-template-columns: 12.5em 1fr; gap: 16px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); }
 .tname { font-weight: 600; font-size: clamp(13px, 1vw, 16px); line-height: 1.2; }
-.bars { display: grid; gap: 3px; }
+.bars { display: grid; gap: 4px; }
 .brow { display: grid; grid-template-columns: 1fr 11.5em; align-items: center; gap: 8px; font-size: 13px; }
-.track { position: relative; height: 15px; }
-.track .zero { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .55; }
-.track .b { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
-.b.planner { background: var(--prism); } .b.stack { background: var(--base); } .b.best { background: #A5B4CB; }
+.track { position: relative; height: 16px; }
+.track .zero { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); opacity: .5; }
+.track .b { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.b.planner { background: var(--prism); } .b.stack { background: var(--base); } .b.best { background: var(--base-soft); }
 .b.ns { opacity: .35; }
 .bval { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bval b { color: var(--ink); }
-.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
-.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.bval b { color: var(--ink); font-family: var(--display); font-weight: 600; }
 table.cap { border-collapse: collapse; width: 100%; font-size: clamp(13px, .95vw, 15px); }
-table.cap th, table.cap td { padding: 6px 6px; border-top: 1px solid var(--line); text-align: center; }
-table.cap th:first-child, table.cap td:first-child { text-align: left; }
-table.cap th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-top: 0; }
-.yes { color: var(--ok); font-weight: 700; } .no { color: var(--muted); }
-ul.native { margin: 8px 0 0; padding-left: 18px; font-size: clamp(13px, .95vw, 15px); line-height: 1.45; }
+table.cap th, table.cap td { padding: 8px; border-top: 1px solid var(--line); text-align: center; }
+table.cap th:first-child, table.cap td:first-child { text-align: left; padding-left: 0; }
+table.cap th { border-top: 0; letter-spacing: .08em; }
+.yes { color: var(--ink); font-size: 1.1em; } .no { color: var(--muted); }
+ul.native { margin: 8px 0 0; padding-left: 16px; font-size: clamp(13px, .95vw, 15px); line-height: 1.5; }
+ul.native .arrow { color: var(--muted); }
+.errors { color: var(--bad); font-size: 14px; }
+
 @media (max-height: 820px) {  /* 720p projectors */
-  body { padding: 12px 18px; gap: 10px; }
-  .panel { padding: 10px 16px; } .panel .note { margin-bottom: 4px; font-size: 13px; }
+  body { padding: 16px 24px; gap: 8px; }
+  .lane { padding: 16px; gap: 8px; }
+  .panel { padding: 8px 16px; } .panel .note { margin-bottom: 4px; font-size: 13px; }
   .trow { padding: 2px 0; } .bars { gap: 2px; } .track { height: 10px; } .brow { font-size: 12px; }
-  .group { margin: 6px 0 2px; } .tname { font-size: 13px; }
-  table.cap th, table.cap td { padding: 3px 6px; } table.cap { font-size: 13px; }
+  .group { margin: 8px 0 2px; } .tname { font-size: 13px; }
+  table.cap th, table.cap td { padding: 4px 8px; } table.cap { font-size: 13px; }
   ul.native { font-size: 12.5px; line-height: 1.3; margin-top: 4px; }
   .panel h2 { font-size: 18px; }
+  .ready { padding: 32px 40px; } .ready h2 { margin-bottom: 24px; } .ready .prompt { font-size: 16px; }
 }
-.errors { color: var(--bad); font-size: 14px; }
 </style>
 </head>
 <body>
@@ -114,19 +158,19 @@ ul.native { margin: 8px 0 0; padding-left: 18px; font-size: clamp(13px, .95vw, 1
     <h1 id="title">Prism</h1>
     <div class="sub" id="sub">Same task · same model · same agent (Claude Code)</div>
   </div>
-  <div class="clock">
-    <div class="tabs"><button id="tab1" class="on">1 · This run</button><button id="tab2">2 · All runs</button></div>
-    <span class="chip" id="mode">REPLAY</span><div class="t" id="clock">0:00</div>
+  <div class="meta">
+    <div class="tabs"><button id="tab1" class="on"><kbd>1</kbd>This run</button><button id="tab2"><kbd>2</kbd>All runs</button></div>
+    <div class="clockrow"><span class="mode" id="mode">Replay</span><span class="t" id="clock">0:00</span></div>
   </div>
 </header>
 <section id="bench" class="hidden">
   <div class="panel">
     <h2 id="bench-title">Cost vs. the unmodified harness, every task</h2>
-    <div class="note">Paired change in API-equivalent cost, 5 runs per bar; faded = not significant (95% CI includes 0).</div>
+    <div class="note">Paired change in API-equivalent cost, 5 runs per bar. Faded bars are not significant (the 95% CI includes 0).</div>
     <div id="bench-rows"></div>
     <div class="legend"><span><i style="background:var(--prism)"></i>Prism Planner</span>
-      <span><i style="background:var(--base)"></i>all modules stacked</span>
-      <span><i style="background:#A5B4CB"></i>best single module (known only in hindsight)</span></div>
+      <span><i style="background:var(--base)"></i>All modules stacked</span>
+      <span><i style="background:var(--base-soft)"></i>Best single module (known only in hindsight)</span></div>
   </div>
   <div class="panel">
     <h2>Same modules, any harness</h2>
@@ -139,19 +183,53 @@ ul.native { margin: 8px 0 0; padding-left: 18px; font-size: clamp(13px, .95vw, 1
 </section>
 <main id="lanes"></main>
 <footer>
-  <div class="k">Cost so far (API-equivalent $)</div>
-  <div class="summary" id="summary"></div>
+  <div class="fhead">
+    <div class="left">
+      <div class="k">Cost over time, API-equivalent $</div>
+      <div class="legend" id="chart-legend"></div>
+    </div>
+    <div class="summary" id="summary"></div>
+  </div>
   <svg id="chart" viewBox="0 0 1000 200" preserveAspectRatio="none"></svg>
   <div class="errors" id="errors"></div>
 </footer>
 <div class="ready" id="ready">
-  <div class="box">
+  <div class="sheet">
+    <div class="eyebrow">Prism demo</div>
     <h2 id="ready-title">Ready</h2>
-    <p id="ready-prompt"></p>
-    <button id="go">Start (space)</button>
+    <div class="cols">
+      <div>
+        <div class="k">Task given to the agent</div>
+        <p class="prompt" id="ready-prompt"></p>
+      </div>
+      <div>
+        <div class="k">On screen</div>
+        <ul class="key" id="ready-key"></ul>
+        <button id="go"><span data-ic="play"></span>Start the runs<kbd>Space</kbd></button>
+      </div>
+    </div>
   </div>
 </div>
 <script>
+// Icons: Lucide (ISC license, lucide.dev), inlined so the page needs no network.
+const ICONS = {
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  circle: '<circle cx="12" cy="12" r="10"/>',
+  ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  bad: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  live: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+  replay: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
+  shrink: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>',
+};
+const ic = (name, attrs = "", cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" ${attrs}>${ICONS[name]}</svg>`;
+// The lanes re-render every poll; a shared phase keeps the spinner from restarting each time.
+const spinner = () => ic("loader", `style="animation-delay:-${Date.now() % 1600}ms"`, "spin");
+document.querySelectorAll("[data-ic]").forEach((e) => { e.outerHTML = ic(e.dataset.ic); });
+
 const NAMES = { leave: "leave as is", m3_delegate: "delegate to a cheaper model", m1b_pd_out: "summarize, expand on demand",
                 m4_offload: "offload to a file", m5_result_cache: "reuse a cached result" };
 const SHORT = { leave: "leave", m3_delegate: "delegate", m1b_pd_out: "summarize", m4_offload: "offload" };
@@ -165,16 +243,18 @@ const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s 
 
 function lane(l) {
   const prism = l.label.includes("Prism");
-  let status = '<span class="status">waiting</span>';
-  if (l.started && !l.end) status = '<span class="status running">running…</span>';
-  if (l.end) status = l.end.success ? '<span class="status ok">✓ correct answer</span>' : '<span class="status bad">✗ wrong answer</span>';
+  let status = `<span class="status">${ic("circle")}Not started</span>`;
+  if (l.started && !l.end) status = `<span class="status running">${spinner()}Running</span>`;
+  if (l.end) status = l.end.success ? `<span class="status ok">${ic("ok")}Correct answer</span>`
+                                    : `<span class="status bad">${ic("bad")}Wrong answer</span>`;
   const ctx = l.context || 0;
-  const items = (l.items || []).slice(-9).map(item).join("") + (l.end ? `<div class="item done-line">finished after ${clock(l.end.t)}</div>` : "");
+  const items = (l.items || []).slice(-9).map(item).join("")
+    + (l.end ? `<div class="item done-line">${ic("flag")}Done in ${clock(l.end.t)}</div>` : "");
   return `<section class="lane ${prism ? "prism" : ""}">
     <div class="lane-head"><h2>${esc(l.label)}</h2>${status}</div>
     <div class="stats">
       <div class="stat cost"><div class="k">Cost</div><div class="v">${money(l.cost)}</div></div>
-      <div class="stat"><div class="k">Peak context</div><div class="v">${k(ctx)}<span style="font-size:.5em;color:var(--muted)"> tokens</span></div></div>
+      <div class="stat"><div class="k">Peak context</div><div class="v">${k(ctx)}<span class="unit">tokens</span></div></div>
       <div class="stat"><div class="k">Model calls</div><div class="v">${l.calls || 0}</div></div>
     </div>
     <div class="bar"><div style="width:${Math.min(100, ctx / 1000)}%"></div></div>
@@ -195,16 +275,16 @@ function item(i) {
       : `${k(i.tokens)}-token ${CLASS[i.content_class] ?? ""} output`
         + (i.visible ? " — Claude Code already shows only a preview of it" : "");
     const opts = i.options.map((o) => `<span class="opt ${o.module === i.chosen ? "chosen" : ""}">${SHORT[o.module] || o.module} ${money(o.cost)}</span>`).join("");
-    return `<div class="item plan"><div class="what">Prism Planner: ${esc(what)} → <span style="color:var(--accent)">${NAMES[i.chosen] || i.chosen}</span></div><div class="opts">${opts}</div></div>`;
+    return `<div class="item plan"><div class="what">${ic("route")}<span>Planner: ${esc(what)} → <span class="choice">${NAMES[i.chosen] || i.chosen}</span></span></div><div class="opts">${opts}</div></div>`;
   }
   if (i.type === "pending") {
-    const doing = i.module === "m3_delegate" ? "a cheaper model is reading it…" : "applying…";
+    const doing = i.module === "m3_delegate" ? "a cheaper model is reading it…" : "applying it…";
     const what = i.readback ? `the agent reads a saved ${k(i.tokens)}-token output back` : `${k(i.tokens)}-token output`;
-    return `<div class="item plan"><div class="what">Prism Planner: ${what} → <span style="color:var(--accent)">${NAMES[i.module] || i.module}</span>; ${doing}</div></div>`;
+    return `<div class="item plan"><div class="what">${ic("route")}<span>Planner: ${what} → <span class="choice">${NAMES[i.module] || i.module}</span>; ${doing}</span></div></div>`;
   }
   if (i.type === "transform") {
     const how = i.worker ? `${esc(i.worker.model.replace("claude-", ""))} read it (${money(i.worker.cost)}); ` : "";
-    return `<div class="item plan" style="border-left-color:var(--prism);background:#F1F5FD"><div class="what">Prism: ${how}${k(i.before)} → ${k(i.after)} tokens enter the context</div></div>`;
+    return `<div class="item plan transform"><div class="what">${ic("shrink")}<span>Prism: ${how}${k(i.before)} → ${k(i.after)} tokens enter the context</span></div></div>`;
   }
   return "";
 }
@@ -230,11 +310,23 @@ function chart(lanes, elapsed) {
     s += `<polyline fill="none" stroke="${color}" stroke-width="3.5" stroke-linejoin="round" points="${pts.map((p) => x(p[0]) + "," + y(p[1])).join(" ")}"/>`;
     (l.items || []).filter((i) => i.type === "transform").forEach((i) => {  // where Prism rewrote an output
       const before = l.points.filter((p) => p[0] <= i.t).pop() || [0, 0];
-      s += `<circle cx="${x(i.t)}" cy="${y(before[1])}" r="6" fill="var(--accent)"/>`;
+      s += `<circle cx="${x(i.t)}" cy="${y(before[1])}" r="6" fill="var(--panel)" stroke="var(--prism)" stroke-width="3"/>`;
     });
-    if (pts.length) { const p = pts[pts.length - 1]; s += `<text class="tick" x="${Math.min(x(p[0]) + 6, W - 60)}" y="${y(p[1]) - 6}" style="fill:${color};font-weight:650;font-size:14px">${money(p[1])}</text>`; }
+    if (pts.length) { const p = pts[pts.length - 1]; s += `<text class="tick" x="${Math.min(x(p[0]) + 6, W - 60)}" y="${y(p[1]) - 6}" style="fill:${color};font-weight:600;font-size:14px">${money(p[1])}</text>`; }
   });
   $("chart").innerHTML = s;
+}
+
+function legend(lanes) {
+  const rows = lanes.map((l) => `<span><i class="line" style="background:${l.label.includes("Prism") ? "var(--prism)" : "var(--base)"}"></i>${esc(l.label)}</span>`);
+  if (lanes.some((l) => l.label.includes("Prism"))) rows.push('<span><i class="ring"></i>Prism rewrote an output</span>');
+  return rows.join("");
+}
+
+function readyKey(lanes) {
+  return lanes.map((l) => l.label.includes("Prism")
+    ? `<li class="prism"><i></i><b>${esc(l.label)}</b><span>The same agent and model. Prism decides how each large output enters the context.</span></li>`
+    : `<li><i></i><b>${esc(l.label)}</b><span>As it ships, with no changes.</span></li>`).join("");
 }
 
 async function tick() {
@@ -245,15 +337,17 @@ async function tick() {
   $("sub").textContent = view === 2
     ? "A gateway every harness can use, thin adapters for tool events, and a Planner that prices each choice"
     : `Same task · same model (${model}) · same agent (Claude Code)`;
-  $("mode").textContent = st.mode === "live" ? "LIVE" : `REPLAY${st.speed !== 1 ? " ×" + st.speed : ""}`;
+  $("mode").innerHTML = st.mode === "live" ? `${ic("live")}Live` : `${ic("replay")}Replay${st.speed !== 1 ? " ×" + st.speed : ""}`;
   $("mode").classList.toggle("live", st.mode === "live");
   const allDone = st.lanes.length && st.lanes.every((l) => l.end);
   const shownTime = allDone ? Math.max(...st.lanes.map((l) => l.end.t)) : st.elapsed;
   $("clock").textContent = clock(shownTime);
   $("ready").classList.toggle("hidden", st.started || view === 2);
   $("ready-title").textContent = st.title;
-  $("ready-prompt").textContent = "The agent's instructions: " + st.prompt;
+  $("ready-prompt").textContent = st.prompt;
+  $("ready-key").innerHTML = readyKey(st.lanes);
   $("lanes").innerHTML = st.lanes.map(lane).join("");
+  $("chart-legend").innerHTML = legend(st.lanes);
   chart(st.lanes, shownTime);
   const base = st.lanes.find((l) => !l.label.includes("Prism")), prism = st.lanes.find((l) => l.label.includes("Prism"));
   if (allDone && base && prism && base.cost > 0) {
@@ -297,8 +391,8 @@ function renderBench(o) {
   const h = o.harness;
   $("cap").innerHTML = `<tr><th>Module</th>${h.harnesses.map((x) => `<th>${esc(x.label)}</th>`).join("")}</tr>`
     + h.modules.map((m) => `<tr><td>${esc(m.label)}</td>${h.harnesses.map((x) => m.support[x.name]
-      ? '<td class="yes">✓</td>' : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");
-  $("native").innerHTML = h.native.map((n) => `<li><b>${esc(n.harness)}</b>: ${esc(n.feature)} <span style="color:var(--muted)">↔ ${esc(n.module)}</span></li>`).join("");
+      ? `<td class="yes">${ic("check", 'aria-label="supported"')}</td>` : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");
+  $("native").innerHTML = h.native.map((n) => `<li><b>${esc(n.harness)}</b>: ${esc(n.feature)} <span class="arrow">↔ ${esc(n.module)}</span></li>`).join("");
 }
 
 async function setView(v) {
@@ -307,7 +401,7 @@ async function setView(v) {
   for (const id of ["lanes"]) $(id).classList.toggle("hidden", v !== 1);
   document.querySelector("footer").classList.toggle("hidden", v !== 1);
   $("bench").classList.toggle("hidden", v !== 2);
-  for (const id of ["mode", "clock"]) $(id).classList.toggle("hidden", v !== 1);
+  $("clock").parentElement.classList.toggle("hidden", v !== 1);
   if (v === 2 && !overview) { overview = await (await fetch("/overview")).json(); renderBench(overview); }
   tick();
 }
