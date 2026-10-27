@@ -49,13 +49,14 @@ def tool_uses(transcript: Path) -> dict[str, tuple[str, dict[str, Any]]]:
 
 
 def transcripts_for(run_id: str, projects: Path = PROJECTS) -> list[Path]:
-    """The run's main transcripts: the project folder named after its work dir holds one
-    ``<session>.jsonl`` per session (subagent transcripts sit in subfolders and are skipped)."""
+    """The run's transcripts: the project folder named after its work dir holds one
+    ``<session>.jsonl`` per session, and the subagents' transcripts under ``<session>/``. The
+    hook logs a subagent's tool calls under the same run, so they are matched too."""
     if not projects.is_dir():
         return []
     key = slug(run_id)
     return sorted(p for d in projects.iterdir() if d.is_dir() and key in d.name
-                  for p in d.glob("*.jsonl"))
+                  for p in d.rglob("*.jsonl"))
 
 
 def backfill(store: Store, projects: Path = PROJECTS, run_ids: list[str] | None = None) -> dict[str, int]:

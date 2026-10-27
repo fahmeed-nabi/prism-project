@@ -332,7 +332,7 @@ def test_backfill_targets_from_claude_code_transcripts(store, tmp_path):
 
     rid = "doc_qa.C0_baseline.claude_code.r0.abc123"
     store.register_run(rid, config={}, meta={})
-    for cid, tool in (("toolu_1", "Bash"), ("toolu_2", "Read"), ("toolu_3", "Grep")):
+    for cid, tool in (("toolu_1", "Bash"), ("toolu_2", "Read"), ("toolu_3", "Grep"), ("toolu_4", "Grep")):
         store.log_event(rid, "tool_call", "", tool=tool, call_id=cid, tool_kind="shell")
     work = rf"C:\x\runs\{rid}\work"  # short: the folder name must stay under Windows' MAX_PATH
     assert slug(work) == "C--x-runs-doc-qa-C0-baseline-claude-code-r0-abc123-work"
@@ -348,12 +348,16 @@ def test_backfill_targets_from_claude_code_transcripts(store, tmp_path):
              "not json",
              json.dumps({"type": "assistant", "message": {"role": "assistant", "content": blocks}})]
     (project / "s1.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    sub = [{"type": "tool_use", "id": "toolu_4", "name": "Grep", "input": {"pattern": "def apply"}}]
+    (project / "sub" / "agent-1.jsonl").write_text(json.dumps(  # a subagent's transcript
+        {"type": "assistant", "message": {"role": "assistant", "content": sub}}), encoding="utf-8")
     counts = backfill(store, tmp_path / "projects")
-    assert counts == {"runs": 1, "events": 3, "filled": 2, "no_transcript": 0, "unmatched": 1}
+    assert counts == {"runs": 1, "events": 4, "filled": 3, "no_transcript": 0, "unmatched": 1}
     ev = {e["data"]["call_id"]: e["data"] for e in store.events(rid, "tool_call")}
     assert ev["toolu_1"]["source"] == "shell:git diff HEAD~1"  # the wrapper is not the agent's
     assert ev["toolu_2"]["target"] == "/w/handbook.md [lines 200+50]"
     assert ev["toolu_2"]["source"] == "read:/w/handbook.md" and "source" not in ev["toolu_3"]
+    assert ev["toolu_4"]["source"] == "Grep:pattern=def apply"
     assert backfill(store, tmp_path / "projects")["filled"] == 0  # idempotent
 
 
