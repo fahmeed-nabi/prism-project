@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import random
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
 BASELINE = "C0_baseline"
+PLANNER_PREFIX = ("C7", "C8", "C9")  # conditions whose config has a Planner (see conditions.PLANNER)
 
 
 def load(path: str | Path) -> list[dict[str, Any]]:
@@ -25,6 +26,7 @@ def load(path: str | Path) -> list[dict[str, Any]]:
     from prism.bench.metrics import MAX_GAP_S
 
     _backfill_subagents(rows, p.with_name("prism.sqlite"))
+    _attach_decisions(rows, p.with_name("prism.sqlite"))
     # Aborted runs (usage limit) are re-run; stalled runs (cache expired mid-run) are invalid.
     return [r for r in rows if not r.get("aborted")
             and (r["metrics"].get("max_request_gap_s") or 0) <= MAX_GAP_S]
@@ -41,6 +43,21 @@ def _backfill_subagents(rows: list[dict[str, Any]], db: Path) -> None:
     store = Store(db)
     for r in missing:
         r["metrics"]["subagents"] = subagent_calls(store.events(r["run_id"], "tool_call"))
+
+
+def _attach_decisions(rows: list[dict[str, Any]], db: Path) -> None:
+    """The Planner's choices per run (``plan`` events), so a cell's effect can be read next to
+    the decisions behind it: a Planner cell with none is a baseline in disguise (F27)."""
+    if not db.is_file():
+        return
+    from prism.core.store import Store
+
+    by_run: dict[str, Counter] = defaultdict(Counter)
+    for run_id, data in Store(db)._conn().execute(
+            "SELECT run_id, data FROM events WHERE kind='plan'").fetchall():
+        by_run[run_id][json.loads(data).get("chosen") or "leave"] += 1
+    for r in rows:
+        r["decisions"] = dict(by_run.get(r.get("run_id", ""), {}))
 
 
 def bootstrap_ci(xs: list[float], n: int = 2000, alpha: float = 0.05, seed: int = 0) -> tuple[float, float] | None:
@@ -76,8 +93,13 @@ def summarize(records: list[dict[str, Any]], baseline: str = BASELINE) -> list[d
         # agent's choice differs between reps), so that choice does not masquerade as an effect.
         own = _no_subagent_cost(rs)
         base = _no_subagent_cost(groups.get((task, harness, baseline), []))
+        decisions: Counter = Counter()
+        for r in rs:
+            decisions.update(r.get("decisions") or {})
         rows.append({
             "task": task, "harness": harness, "condition": cond, "baseline": baseline, "n": len(rs),
+            "decisions": dict(decisions.most_common()),
+            "decision_runs": sum(1 for r in rs if r.get("decisions")),
             "subagent_runs": sum(1 for x in m if x.get("subagents")),
             "delta_no_subagent_pct": (own / base - 1) * 100 if own is not None and base else None,
             "success_rate": statistics.fmean(1.0 if r["success"] else 0.0 for r in rs),
@@ -100,15 +122,25 @@ def summarize(records: list[dict[str, Any]], baseline: str = BASELINE) -> list[d
     return rows
 
 
+def decisions_cell(r: dict[str, Any]) -> str:
+    """``m3_delegate 6, leave 4 (5/5 runs)``; a Planner cell without decisions says so."""
+    if r.get("decisions"):
+        return (", ".join(f"{k} {v}" for k, v in r["decisions"].items())
+                + f" ({r.get('decision_runs', 0)}/{r['n']} runs)")
+    return "**none**" if r["condition"].startswith(PLANNER_PREFIX) else "—"
+
+
 def markdown(rows: list[dict[str, Any]], title: str = "PrismBench results") -> str:
     baseline = rows[0]["baseline"] if rows else BASELINE
     head = (f"| task | harness | condition | n | success | cost $ | Δcost vs {baseline} [95% CI] | "
-            "subagent runs | Δ w/o subagents | cache hit | calls | peak ctx | transforms | "
-            "local saved | saved vs native | debt tok | expands | wall s |")
+            "Planner decisions | subagent runs | Δ w/o subagents | cache hit | calls | peak ctx | "
+            "transforms | local saved | saved vs native | debt tok | expands | wall s |")
     out = [f"## {title}", "",
-           ("Δ is the paired ratio of means; **bold** when the CI excludes 0. \"Δ w/o subagents\" "
-            "compares only runs where the agent spawned no subagent (unpaired, no CI)."),
-           "", head, "|" + "---|" * 18]
+           ("Δ is the paired ratio of means; **bold** when the CI excludes 0. \"Planner decisions\" "
+            "are the choices behind a Planner cell's effect (**none**: the cell is a baseline in "
+            "disguise). \"Δ w/o subagents\" compares only runs where the agent spawned no subagent "
+            "(unpaired, no CI)."),
+           "", head, "|" + "---|" * 19]
     for r in rows:
         d = sub = "—"
         if r.get("delta_no_subagent_pct") is not None and r["condition"] != baseline:
@@ -120,7 +152,7 @@ def markdown(rows: list[dict[str, Any]], title: str = "PrismBench results") -> s
                 d = f"**{d}**"
         out.append(
             f"| {r['task']} | {r['harness']} | {r['condition']} | {r['n']} | "
-            f"{r['success_rate']:.0%} | {r['cost_usd']:.4f} | {d} | "
+            f"{r['success_rate']:.0%} | {r['cost_usd']:.4f} | {d} | {decisions_cell(r)} | "
             f"{r.get('subagent_runs', 0)}/{r['n']} | {sub} | {r['cache_hit_rate']:.0%} | "
             f"{r['api_calls']:.1f} | {r['peak_context']:,.0f} | {r.get('transforms', 0):.1f} | "
             f"{r['local_saved']:,.0f} | {r.get('saved_vs_native', 0):,.0f} | "

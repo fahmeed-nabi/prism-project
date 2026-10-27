@@ -280,6 +280,32 @@ def test_report_stratifies_by_subagent_use_and_takes_a_baseline(store, tmp_path)
     assert "Δcost vs C0_recheck" in markdown(list(rows.values()))
 
 
+def test_report_shows_the_decisions_behind_a_planner_cell(store, tmp_path):
+    """F27: a Planner cell's effect is read next to its decisions; none means a baseline in disguise."""
+    import json
+
+    from prism.bench.report import decisions_cell, load, markdown
+
+    for cid, chosen in (("a", "m3_delegate"), ("b", "m3_delegate"), ("c", "leave")):
+        store.log_event("t.C7_planner.h.r0", "plan", chosen if chosen != "leave" else "",
+                        call_id=cid, chosen=chosen)
+    store.log_event("t.C7_planner.h.r1", "plan", "m3_delegate", call_id="d", chosen="m3_delegate")
+    lines = [json.dumps({"run_id": f"{task}.{c}.h.r{rep}", "task": task, "harness": "h", "condition": c,
+                         "rep": rep, "success": True, "wall_s": 1, "harness_reported_cost_usd": None,
+                         "metrics": {"cost_usd": 0.1, "cache_hit_rate": 0.9, "api_calls": 5, "subagents": 0,
+                                     "peak_context_tokens": 1, "local_tokens_saved": 0,
+                                     "recovery_debt_tokens": 0, "expands": 0, "transforms": {}}})
+             for task, c, rep in (("t", "C0_baseline", 0), ("t", "C0_baseline", 1), ("t", "C7_planner", 0),
+                                  ("t", "C7_planner", 1), ("u", "C0_baseline", 0), ("u", "C7_planner", 0))]
+    (tmp_path / "results.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    rows = {(r["task"], r["condition"]): r for r in summarize(load(tmp_path))}
+    assert rows[("t", "C7_planner")]["decisions"] == {"m3_delegate": 3, "leave": 1}
+    assert decisions_cell(rows[("t", "C7_planner")]) == "m3_delegate 3, leave 1 (2/2 runs)"
+    assert decisions_cell(rows[("u", "C7_planner")]) == "**none**"  # no large output: no decision
+    assert decisions_cell(rows[("u", "C0_baseline")]) == "—"
+    assert "| Planner decisions |" in markdown(list(rows.values()))
+
+
 
 def test_savings_vs_native_preview(store):
     """A rewrite of a natively persisted output is credited only against Claude Code's preview."""
