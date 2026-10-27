@@ -40,10 +40,14 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Planner v2: read-backs of persisted outputs priced apart, uncertainty-priced recovery
     # (unmeasured classes are left alone) and a margin over leave. Same modules as C7.
     "C8_planner_v2": {**M3, **M1B, **M4},
+    # Planner v3: v2 plus leaving an output alone priced for its own measured re-reads (F25), on
+    # priors recalibrated with the new tasks' runs. Same modules as C7.
+    "C9_planner_v3": {**M3, **M1B, **M4},
     # The unmodified harness again, run alongside a later condition: measures drift since the
     # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
     "C0_recheck": {},
     "C0_recheck2": {},  # the same, alongside C8 (a week after C0_recheck)
+    "C0_recheck3": {},  # alongside C9
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -68,6 +72,8 @@ PLANNER: dict[str, dict[str, Any]] = {
     "C7_planner": {"enabled": True},
     "C8_planner_v2": {"enabled": True, "priors": "priors_v2.json", "readback": True,
                       "pessimism": 1.0, "tie_margin": 0.05},
+    "C9_planner_v3": {"enabled": True, "priors": "priors_v3.json", "readback": True,
+                      "pessimism": 1.0, "tie_margin": 0.05, "leave_debt": True},
 }
 
 

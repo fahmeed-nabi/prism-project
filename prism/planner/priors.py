@@ -10,6 +10,15 @@ the agent read the full output back, the worker model's cost per input token (M3
 mean number of main-model calls still to come after a tool result (the horizon over which kept
 tokens are re-read from cache).
 
+``leave`` (the Planner's v3 option, F25): for every large output that no module rewrote, the
+same three recovery numbers, measured the same way as a module's ``reread`` (a later call with
+the same source key). Agents re-read documents and re-run commands whether or not Prism touched
+the output, so a module's p_expand alone overstates the recovery its rewrite causes; pricing
+leave's own re-reads charges each module only for the excess. Outputs the harness persisted are
+the ``native`` population instead, and outputs that a module could not have taken (below
+``LEAVE_MIN_TOKENS``, failed, Prism's own tools) are left out, so leave is measured on the
+outputs the Planner actually decides on.
+
 A rewrite of an output that read back a persisted file (a ``native_expand`` call) is counted
 under the content class ``readback`` instead of its own class (the Planner's v2 option); before
 v2 such read-backs counted as docs, since Claude Code persists outputs as ``.txt`` files.
@@ -30,6 +39,7 @@ from prism.core.types import ToolCall, classify_tool
 from prism.modules.m3_delegate import content_class
 
 DEFAULT_PATH = Path(__file__).with_name("priors_default.json")
+LEAVE_MIN_TOKENS = 2000  # the output modules' thresholds: smaller outputs are never decided on
 
 
 @dataclass
@@ -45,6 +55,7 @@ class Prior:
 class Priors:
     options: dict[str, dict[str, Prior]] = field(default_factory=dict)  # module -> class -> prior
     native: dict[str, Prior] = field(default_factory=dict)  # class -> leaving a persisted output
+    leave: dict[str, Prior] = field(default_factory=dict)  # class -> leaving an output alone
     worker_usd_per_token: float = 0.3e-6
     worker_seconds: float = 15.0
     remaining_calls: float = 3.0
@@ -63,6 +74,14 @@ class Priors:
     def get_native(self, cls: str) -> Prior:
         return self.native.get(cls) or self.native.get("*") or Prior(ratio=1.0, p_expand=0.5)
 
+    def get_leave(self, cls: str, strict: bool = False) -> Prior:
+        """Leaving an output of ``cls`` alone; else the average over all classes, or (``strict``)
+        no recovery at all: without evidence the no-op is not charged."""
+        if cls in self.leave:
+            return self.leave[cls]
+        unmeasured = Prior(ratio=1.0, p_expand=0.0, expand_tokens=0.0, expand_calls=0.0, n=0)
+        return unmeasured if strict else self.leave.get("*", unmeasured)
+
     def save(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(asdict(self), indent=1), encoding="utf-8")
 
@@ -77,6 +96,7 @@ class Priors:
         d = json.loads(p.read_text(encoding="utf-8"))
         return cls(options={m: {c: Prior(**v) for c, v in by.items()} for m, by in d["options"].items()},
                    native={c: Prior(**v) for c, v in d["native"].items()},
+                   leave={c: Prior(**v) for c, v in d.get("leave", {}).items()},
                    worker_usd_per_token=d["worker_usd_per_token"],
                    worker_seconds=d.get("worker_seconds", 15.0),
                    remaining_calls=d["remaining_calls"], source=d.get("source", str(p)))
@@ -102,10 +122,42 @@ def _summarize(rows: list[dict]) -> Prior:
         n=len(rows))
 
 
+def _is_prism_tool(tool: str) -> bool:
+    return tool.startswith("prism_") or "__prism__" in tool
+
+
+def _left_alone(ev: list[dict], results: dict, readbacks: set) -> list[tuple[str, dict]]:
+    """``(content class, row)`` for every decidable output no module rewrote, with the re-reads
+    of its source (later calls with the same source key) as its recovery."""
+    calls = {e["data"].get("call_id"): e for e in ev if e["kind"] == "tool_call"}
+    transformed = {e["data"].get("call_id") for e in ev if e["kind"] == "transform"}
+    by_source: dict[str, list[dict]] = defaultdict(list)
+    for c in calls.values():
+        if c["data"].get("source"):
+            by_source[c["data"]["source"]].append(c)
+    out = []
+    for cid, r in results.items():
+        d, call = r["data"], calls.get(cid)
+        if call is None or not call["data"].get("source") or cid in transformed:
+            continue
+        if ((d.get("tokens") or 0) < LEAVE_MIN_TOKENS or d.get("failed")
+                or d.get("native_persisted") or _is_prism_tool(d.get("tool") or "")):
+            continue
+        src = call["data"]["source"]
+        later = [c for c in by_source[src] if c["id"] > call["id"] and c["data"].get("call_id") != cid]
+        toks = sum((results.get(c["data"].get("call_id"), {}).get("data") or {}).get("tokens") or 0
+                   for c in later)
+        cls = "readback" if cid in readbacks else content_class(call_from_source(src), "")
+        out.append((cls, {"before": d["tokens"], "after": d["tokens"], "debt_tokens": toks,
+                          "calls": len(later)}))
+    return out
+
+
 def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = None) -> Priors:
     """Build priors from every run in the given PrismBench stores (``prism.sqlite``)."""
     by_option: dict[tuple[str, str], list[dict]] = defaultdict(list)
     by_native: dict[str, list[dict]] = defaultdict(list)
+    by_leave: dict[str, list[dict]] = defaultdict(list)
     worker_usd = worker_tokens = 0.0
     worker_ms: list[float] = []
     remaining: list[int] = []
@@ -134,6 +186,8 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
                         calls[ref] += 1
                         debt[ref] += toks
             readbacks = {e["data"].get("call_id") for e in ev if e["kind"] == "native_expand"}
+            for cls, row in _left_alone(ev, results, readbacks):
+                by_leave[cls].append(row)
             for e in ev:
                 if e["kind"] != "transform" or not e["data"].get("tokens_before"):
                     continue
@@ -171,7 +225,10 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
     native = {k: _summarize(v) for k, v in by_native.items()}
     if by_native:
         native["*"] = _summarize([r for rs in by_native.values() for r in rs])
-    return Priors(options=dict(options), native=native,
+    leave = {k: _summarize(v) for k, v in by_leave.items()}
+    if by_leave:
+        leave["*"] = _summarize([r for rs in by_leave.values() for r in rs])
+    return Priors(options=dict(options), native=native, leave=leave,
                   worker_usd_per_token=round(worker_usd / worker_tokens, 10) if worker_tokens else 0.3e-6,
                   worker_seconds=round(statistics.fmean(worker_ms) / 1000, 1) if worker_ms else 15.0,
                   remaining_calls=round(statistics.fmean(remaining), 2) if remaining else 3.0,

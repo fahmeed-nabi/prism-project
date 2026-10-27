@@ -124,6 +124,11 @@ class Store:
         rows = self._conn().execute(q + " ORDER BY id", args).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
+    def update_event(self, event_id: int, data: dict[str, Any]) -> None:
+        """Replace an event's data (backfilling fields that were not logged at the time)."""
+        self._conn().execute("UPDATE events SET data=? WHERE id=?",
+                             (json.dumps(data, default=str), event_id))
+
     def last_event(self, kind: str) -> dict[str, Any] | None:
         """Most recent event of a kind across all runs (e.g. the latest rate-limit headers)."""
         row = self._conn().execute(

@@ -159,7 +159,8 @@ def test_hook_logs_the_call_target(make_session):
     handle({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "t1", "cwd": ".",
             "session_id": "s", "transcript_path": "",
             "tool_input": {"file_path": "/w/handbook.md", "offset": 200, "limit": 50}}, s)
-    assert s.store.events(s.run_id, "tool_call")[0]["data"]["target"] == "/w/handbook.md [lines 200+50]"
+    ev = s.store.events(s.run_id, "tool_call")[0]["data"]
+    assert ev["target"] == "/w/handbook.md [lines 200+50]" and ev["source"] == "read:/w/handbook.md"
 
 
 @pytest.mark.e2e
