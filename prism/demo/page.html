@@ -141,8 +141,6 @@ table.cap th, table.cap td { padding: 8px; border-top: 1px solid var(--line); te
 table.cap th:first-child, table.cap td:first-child { text-align: left; padding-left: 0; }
 table.cap th { border-top: 0; letter-spacing: .08em; }
 .yes { color: var(--ink); font-size: 1.1em; } .no { color: var(--muted); }
-ul.native { margin: 8px 0 0; padding-left: 16px; font-size: clamp(13px, .95vw, 15px); line-height: 1.5; }
-ul.native .arrow { color: var(--muted); }
 .errors { color: var(--bad); font-size: 14px; }
 
 @media (max-height: 820px) {  /* 720p projectors */
@@ -152,7 +150,6 @@ ul.native .arrow { color: var(--muted); }
   .trow { padding: 2px 0; } .bars { gap: 2px; } .track { height: 10px; } .brow { font-size: 12px; }
   .group { margin: 8px 0 2px; } .tname { font-size: 13px; }
   table.cap th, table.cap td { padding: 4px 8px; } table.cap { font-size: 13px; }
-  ul.native { font-size: 12.5px; line-height: 1.3; margin-top: 4px; }
   .panel h2 { font-size: 18px; }
   .brief .task { padding: 8px 16px; } .brief .go { padding: 8px 24px; } .brief .prompt { margin-top: 4px; }
   #go { height: 48px; padding: 0 24px; font-size: 17px; }
@@ -193,9 +190,6 @@ ul.native .arrow { color: var(--muted); }
     <h2>Same modules, any harness</h2>
     <div class="note">Each module declares what it needs; each adapter declares what its harness exposes. A module loads wherever its needs are met.</div>
     <table class="cap" id="cap"></table>
-    <h2 style="margin-top:16px">When the harness already does it</h2>
-    <div class="note">Per module: combine, defer to the harness, or override it. The Planner prices the harness's own behavior as one of its options.</div>
-    <ul class="native" id="native"></ul>
   </div>
 </section>
 <main id="lanes"></main>
@@ -396,9 +390,7 @@ function renderBench(o) {
   const h = o.harness;
   $("cap").innerHTML = `<tr><th>Module</th>${h.harnesses.map((x) => `<th>${esc(x.label)}</th>`).join("")}</tr>`
     + h.modules.map((m) => `<tr><td>${esc(m.label)}</td>${h.harnesses.map((x) => m.support[x.name]
-      ? `<td class="yes">${ic("check", 'aria-label="supported"')}</td>` : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");
-  $("native").innerHTML = h.native.map((n) => `<li><b>${esc(n.harness)}</b>: ${esc(n.feature)} <span class="arrow">↔ ${esc(n.module)}</span></li>`).join("");
-}
+      ? `<td class="yes">${ic("check", 'aria-label="supported"')}</td>` : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");}
 
 function layout() {  // view 1 before Start adds the task panel above the (empty) lanes and chart
   $("brief").classList.toggle("hidden", view !== 1 || started);
