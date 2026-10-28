@@ -272,15 +272,17 @@ def build_parser() -> argparse.ArgumentParser:
     dm = sub.add_parser("demo", help="one task side by side, with and without Prism, on a web page")
     dsub = dm.add_subparsers(dest="demo_cmd", required=True)
     for name, helptext in (("live", "launch the runs when Start is pressed"),
-                           ("replay", "play recorded runs back at their real pace")):
+                           ("replay", "play recorded runs back at their real pace"),
+                           ("export", "write a recorded replay as one HTML file that runs anywhere")):
         d = dsub.add_parser(name, help=helptext)
         d.add_argument("--task", default="diff_review")
         d.add_argument("--conditions", default="C0_baseline,C7_planner",
                        help="comma-separated, the baseline first")
-        d.add_argument("--port", type=int, default=8800)
-        d.add_argument("--no-browser", action="store_true")
         d.add_argument("--results", default="runs/full-cc",
                        help="bench out dir summarized in the benchmark view (key 2)")
+        if name != "export":
+            d.add_argument("--port", type=int, default=8800)
+            d.add_argument("--no-browser", action="store_true")
         if name == "live":
             d.add_argument("--out", default="runs/demo", help="bench out dir for the live runs")
             d.add_argument("--mock", action="store_true", help="offline scripted upstream (rehearsal)")
@@ -288,7 +290,10 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             d.add_argument("--from", dest="source", default="runs/full-cc", help="bench out dir")
             d.add_argument("--rep", type=int, help="default: the typical rep (median Prism cost)")
+        if name == "replay":
             d.add_argument("--speed", type=float, default=1.0)
+        if name == "export":
+            d.add_argument("--out", default="dist/prism-demo.html", help="the HTML file to write")
         d.set_defaults(fn=_demo)
     return p
 
@@ -299,6 +304,18 @@ def _demo(args: argparse.Namespace) -> int:
     from prism.demo.server import Demo, make_server
 
     conditions = args.conditions.split(",")
+    if args.demo_cmd == "export":
+        from pathlib import Path
+
+        from prism.demo.export import export_html
+
+        demo = Demo.replay(args.source, args.task, conditions, args.rep)
+        demo.results = Path(args.results)
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(export_html(demo), encoding="utf-8")
+        print(f"wrote {out} ({out.stat().st_size // 1024} KB) from {', '.join(demo.run_ids)}")
+        return 0
     if args.demo_cmd == "live":
         if not args.mock:
             print("live: each press of Start runs the task once per condition on your Claude Code "

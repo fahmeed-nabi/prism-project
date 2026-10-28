@@ -333,9 +333,26 @@ function legend(lanes) {
   return rows.join("");
 }
 
+// `prism demo export` inlines a recorded replay as PRISM_STATIC; the page then plays it on its own clock.
+const STATIC = window.PRISM_STATIC || null;
+let playedFrom = null;
+
+function staticState() {
+  const elapsed = playedFrom == null ? null : (Date.now() - playedFrom) / 1000;
+  const lanes = STATIC.lanes.map((l) => {
+    if (elapsed == null) return { condition: l.condition, label: l.label, started: false };
+    let snap = l.frames[0][1];
+    for (const [t, s] of l.frames) { if (t > elapsed) break; snap = s; }
+    return { ...snap, condition: l.condition, label: l.label };
+  });
+  return { mode: "replay", speed: 1, title: STATIC.title, prompt: STATIC.prompt, model: STATIC.model,
+           started: elapsed != null, elapsed, lanes, errors: [] };
+}
+
 async function tick() {
   let st;
-  try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
+  if (STATIC) st = staticState();
+  else try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
   $("title").textContent = view === 2 ? "Prism Preliminary Results" : st.title;
   const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
   $("sub").textContent = `Model: ${model} · Harness: Claude Code`;
@@ -407,12 +424,20 @@ async function setView(v) {
   view = v;
   $("tab1").classList.toggle("on", v === 1); $("tab2").classList.toggle("on", v === 2);
   layout();
-  if (v === 2 && !overview) { overview = await (await fetch("/overview")).json(); renderBench(overview); }
+  if (v === 2 && !overview) {
+    overview = STATIC ? STATIC.overview : await (await fetch("/overview")).json();
+    if (overview) renderBench(overview);
+  }
   tick();
 }
 if (location.hash === "#2") setView(2);
 
-const post = (p) => fetch(p, { method: "POST" }).then(tick);
+function post(p) {
+  if (!STATIC) return fetch(p, { method: "POST" }).then(tick);
+  if (p === "/start" && playedFrom == null) playedFrom = Date.now();
+  if (p === "/reset") playedFrom = null;
+  return tick();
+}
 $("go").onclick = () => post("/start");
 $("tab1").onclick = () => setView(1);
 $("tab2").onclick = () => setView(2);
