@@ -164,7 +164,7 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
 <header>
   <div>
     <h1 id="title">Prism</h1>
-    <div class="sub" id="sub">Same task · same model · same agent (Claude Code)</div>
+    <div class="sub" id="sub">Harness: Claude Code</div>
   </div>
   <div class="meta">
     <div class="tabs"><button id="tab1" class="on"><kbd>1</kbd>This run</button><button id="tab2"><kbd>2</kbd>All runs</button></div>
@@ -173,7 +173,7 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
 </header>
 <section id="brief" class="brief">
   <div class="task">
-    <div class="k">Task given to the agent</div>
+    <div class="k">The task</div>
     <p class="prompt" id="ready-prompt"></p>
   </div>
   <div class="go">
@@ -337,8 +337,8 @@ async function tick() {
   let st;
   try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
   $("title").textContent = view === 2 ? "Prism Preliminary Results" : st.title;
-  const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `Claude ${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
-  $("sub").textContent = `Same task · same model (${model}) · same agent (Claude Code)`;
+  const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
+  $("sub").textContent = `Model: ${model} · Harness: Claude Code`;
   $("sub").classList.toggle("hidden", view === 2);
   $("mode").innerHTML = st.mode === "live" ? `${ic("live")}Live` : `${ic("replay")}Replay${st.speed !== 1 ? " ×" + st.speed : ""}`;
   $("mode").classList.toggle("live", st.mode === "live");
