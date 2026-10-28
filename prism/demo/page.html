@@ -119,7 +119,11 @@ svg#chart { width: 100%; height: clamp(120px, 20vh, 220px); display: block; marg
 
 .hidden { display: none !important; }
 
-#bench { flex: 1 1 0; display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; min-height: 0; }
+#bench { flex: 1 1 0; display: grid; grid-template-columns: 2fr 1fr; gap: 16px; min-height: 0; }
+.panel.harness { display: flex; flex-direction: column; }
+.panel.harness table.cap { flex: 1; }  /* rows share the panel's height */
+.panel.harness table.cap tr { height: 3.5em; }  /* equal base heights, so the rows grow evenly */
+.panel.harness table.cap tr:first-child { height: 1px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 24px; min-height: 0; overflow: hidden; }
 .panel h2 { margin: 0 0 4px; font-size: clamp(18px, 1.5vw, 24px); font-weight: 600; }
 .panel .note { color: var(--muted); font-size: 14px; line-height: 1.45; margin-bottom: 8px; max-width: 80ch; }
@@ -186,7 +190,7 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
       <span><i style="background:var(--base)"></i>All modules stacked</span>
       <span><i style="background:var(--base-soft)"></i>Best single module (known only in hindsight)</span></div>
   </div>
-  <div class="panel">
+  <div class="panel harness">
     <h2>Same modules, any harness</h2>
     <div class="note">Each module declares what it needs; each adapter declares what its harness exposes. A module loads wherever its needs are met.</div>
     <table class="cap" id="cap"></table>
@@ -332,11 +336,10 @@ function legend(lanes) {
 async function tick() {
   let st;
   try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
-  $("title").textContent = view === 2 ? "Prism: one context-optimization layer for any agent harness" : st.title;
+  $("title").textContent = view === 2 ? "Prism Preliminary Results" : st.title;
   const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `Claude ${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
-  $("sub").textContent = view === 2
-    ? "A gateway every harness can use, thin adapters for tool events, and a Planner that prices each choice"
-    : `Same task · same model (${model}) · same agent (Claude Code)`;
+  $("sub").textContent = `Same task · same model (${model}) · same agent (Claude Code)`;
+  $("sub").classList.toggle("hidden", view === 2);
   $("mode").innerHTML = st.mode === "live" ? `${ic("live")}Live` : `${ic("replay")}Replay${st.speed !== 1 ? " ×" + st.speed : ""}`;
   $("mode").classList.toggle("live", st.mode === "live");
   const allDone = st.lanes.length && st.lanes.every((l) => l.end);
