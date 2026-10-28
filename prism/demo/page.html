@@ -168,7 +168,7 @@ ul.native .arrow { color: var(--muted); }
     <h2 id="bench-title">Cost vs. the unmodified harness, every task</h2>
     <div class="note">Paired change in API-equivalent cost, 5 runs per bar. Faded bars are not significant (the 95% CI includes 0).</div>
     <div id="bench-rows"></div>
-    <div class="legend"><span><i style="background:var(--prism)"></i>Prism Planner</span>
+    <div class="legend"><span><i style="background:var(--prism)"></i><span id="planner-label">Prism Planner</span></span>
       <span><i style="background:var(--base)"></i>All modules stacked</span>
       <span><i style="background:var(--base-soft)"></i>Best single module (known only in hindsight)</span></div>
   </div>
@@ -377,9 +377,10 @@ function renderBench(o) {
   const b = o.benchmark;
   if (b) {
     $("bench-title").textContent = `Cost vs. the unmodified harness: ${b.runs} live runs, ${b.tasks.length} tasks`;
+    if (b.planner_label) $("planner-label").textContent = b.planner_label;
     let html = "", group = null;
     for (const t of b.tasks) {
-      if (t.in_sample !== group) {
+      if (b.grouped && t.in_sample !== group) {
         group = t.in_sample;
         html += `<div class="group">${group ? "Tasks the Planner was calibrated on" : "New tasks it never saw (out of sample)"}</div>`;
       }

@@ -147,11 +147,24 @@ def test_overview_summarizes_every_task_and_harness(tmp_path):
     doc = next(t for t in o["benchmark"]["tasks"] if t["task"] == "doc_qa")
     assert doc["best"]["label"] == "M3 delegate" and doc["best"]["pct"] == -50.0
     assert doc["planner"]["pct"] == pytest.approx(-29.0) and doc["stack"]["pct"] == pytest.approx(-10.0)
-    assert o["benchmark"]["runs"] == 15
+    assert o["benchmark"]["runs"] == 15 and o["benchmark"]["grouped"] and doc["in_sample"]
     mods = {m["name"]: m["support"] for m in o["harness"]["modules"]}
     assert mods["m2_masking"]["proxy_only"] and not mods["m3_delegate"]["proxy_only"]
     assert any(n["harness"] == "Pi" for n in o["harness"]["native"])
     assert "benchmark" not in overview(tmp_path / "missing")
+    # a later Planner version from its own batch, paired with its own same-time baseline; the
+    # stack and single modules still come from the matrix
+    later = tmp_path / "v3"
+    later.mkdir()
+    _results(later, [{**r, "run_id": f"doc_qa.{c}.h.r{r['rep']}", "condition": c,
+                      "metrics": {**r["metrics"], "cost_usd": cost}}
+                     for r in rows if r["condition"] == "C0_baseline"
+                     for c, cost in (("C0_recheck3", 0.8), ("C9_planner_v3", 0.4))])
+    o3 = overview([tmp_path, later], planner="C9_planner_v3")["benchmark"]
+    doc3 = next(t for t in o3["tasks"] if t["task"] == "doc_qa")
+    assert doc3["planner"]["pct"] == pytest.approx(-50.0) and doc3["planner"]["label"] == "Prism Planner v3"
+    assert doc3["best"]["pct"] == -50.0 and doc3["stack"]["pct"] == pytest.approx(-10.0)
+    assert o3["runs"] == 21 and not o3["grouped"] and all(t["in_sample"] for t in o3["tasks"])
 
 
 def test_hook_logs_the_call_target(make_session):
