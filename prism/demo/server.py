@@ -58,14 +58,15 @@ class Demo:
     started_at: float | None = None
     threads: list[threading.Thread] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
-    results: Path | None = None  # bench out dir for the benchmark view
+    results: list[Path] | None = None  # bench out dirs for the benchmark view
+    planner: str = "C7_planner"  # the Planner version the benchmark view shows
     _overview: dict[str, Any] | None = None
 
     def overview(self) -> dict[str, Any]:
         if self._overview is None:
             from prism.demo.overview import overview
 
-            self._overview = overview(self.results)
+            self._overview = overview(self.results, self.planner)
         return self._overview
 
     # -- control --------------------------------------------------------------------------------

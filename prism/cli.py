@@ -279,8 +279,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="comma-separated, the baseline first")
         d.add_argument("--port", type=int, default=8800)
         d.add_argument("--no-browser", action="store_true")
-        d.add_argument("--results", default="runs/full-cc",
-                       help="bench out dir summarized in the benchmark view (key 2)")
+        d.add_argument("--results", nargs="+", default=["runs/full-cc"],
+                       help="bench out dirs summarized in the benchmark view (key 2)")
+        d.add_argument("--planner", default="C7_planner",
+                       help="the Planner condition the benchmark view shows, e.g. C11_planner_v5")
         if name == "live":
             d.add_argument("--out", default="runs/demo", help="bench out dir for the live runs")
             d.add_argument("--mock", action="store_true", help="offline scripted upstream (rehearsal)")
@@ -309,7 +311,8 @@ def _demo(args: argparse.Namespace) -> int:
         print(f"replaying {', '.join(demo.run_ids)}", flush=True)
     from pathlib import Path
 
-    demo.results = Path(args.results)
+    demo.results = [Path(r) for r in args.results]
+    demo.planner = args.planner
     server = make_server(demo, port=args.port)
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"demo on {url}  (space: start, r: reset, 1/2: run/benchmark view; Ctrl+C to quit)",
