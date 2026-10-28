@@ -28,7 +28,7 @@ PAGE = Path(__file__).with_name("page.html")
 LABELS = {"C0_baseline": "Claude Code", "C0_recheck": "Claude Code", "C0_recheck2": "Claude Code"}
 # One line the audience can read in two seconds; the full prompt is on the page too.
 TITLES = {
-    "diff_review": "Find the one real behavior change hidden in a 3,500-line “pure refactor” commit",
+    "diff_review": "Find the behavior change hidden in a 3,500 line commit",
     "doc_qa": "Price a shipment using a 40,000-token tariff handbook",
     "suite_fix": "Fix three bugs behind a failing test suite with a 200KB report",
     "log_triage": "Find the deploy that caused an outage across four service logs",
