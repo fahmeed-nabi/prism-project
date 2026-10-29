@@ -22,6 +22,7 @@ editable, so ``python`` and ``pytest`` on the agent's PATH run its working copy.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -428,11 +429,19 @@ def run_tests(python: Path | str, work: Path, files: list[str], timeout: int = 1
     env = {**os.environ, "PATH": f"{Path(python).parent}{os.pathsep}{os.environ.get('PATH', '')}",
            "VIRTUAL_ENV": str(Path(python).parent.parent)}
     env.pop("PYTHONPATH", None)
-    tmp = work.parent / "tmp"  # pytest's own suite prunes a shared temp root: give each run its own
+    # pytest's own suite prunes a shared temp root, so each check gets its own; it also writes
+    # test files several directories deep under it, so the root must be short (a temp root
+    # under the run directory took pytester's files past Windows' 260-character limit and
+    # failed four PASS_TO_PASS tests in every pilot run)
+    tmp = cache_dir() / "tmp" / hashlib.sha1(str(work).encode()).hexdigest()[:8]
+    rmtree(tmp)
     tmp.mkdir(parents=True, exist_ok=True)
     env.update(TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp))
-    p = subprocess.run([str(python), "-m", *PYTEST, *files], cwd=work, env=env, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+    try:
+        p = subprocess.run([str(python), "-m", *PYTEST, *files], cwd=work, env=env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+    finally:
+        rmtree(tmp)
     return p.stdout + "\n" + p.stderr
 
 
@@ -577,6 +586,33 @@ class SWETask(Task):
                                                     "description": "apply the fix"}}},
             {"text": f"Fixed {self.instance.instance_id}."},
         ]
+
+
+def regrade(out: Path, task_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """Grade finished runs again from their work trees (the checker is a pure function of the
+    final tree) and rewrite ``results.jsonl``: for a checker fix after the fact. Each changed
+    record keeps its first verdict under ``regraded_from``. Returns the changed records."""
+    from prism.bench.tasks import TASKS
+
+    path = out / "results.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    changed = []
+    for r in rows:
+        if not r["task"].startswith(TASK_PREFIX) or (task_ids and r["task"] not in task_ids):
+            continue
+        work = out / "runs" / r["run_id"] / "work"
+        if not work.is_dir():
+            continue
+        task = TASKS[r["task"]]()
+        install_editable(task.instance, task.python().parent.parent, work)
+        check = task.check(work, "")
+        if (check.success, check.detail) != (r["success"], r["check_detail"]):
+            r.setdefault("regraded_from", {"success": r["success"], "check_detail": r["check_detail"]})
+            r["success"], r["check_detail"] = check.success, check.detail
+            changed.append(r)
+    if changed:
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    return changed
 
 
 def task_class(inst: Instance) -> type[SWETask]:
