@@ -1,0 +1,20 @@
+{
+ "note": "SWE-bench Verified pilot (2026-10-29): ten real instances validated on this machine (prism bench swe list), Planner v5 (C11, priors calibrated on PrismBench only: every one of these is out of sample) against a same-time baseline, 2 reps. Two instances per repository family where there are enough: pytest (the agent fixes the test runner it runs with), sphinx, pylint, requests, flask. Measures per-run cost on real repositories before a wider matrix; run with a short --out (runs/swe) so the repositories' deeper files stay under Windows' path limit. 10 x 2 x 2 = 40 runs.",
+ "model": "claude-sonnet-4-6",
+ "reps": 2,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "swe_pytest-dev__pytest-7432", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_pytest-dev__pytest-7521", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_pytest-dev__pytest-8399", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_pytest-dev__pytest-10081", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_sphinx-doc__sphinx-9591", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_sphinx-doc__sphinx-11445", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_pylint-dev__pylint-4970", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_pylint-dev__pylint-8898", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_psf__requests-5414", "conditions": ["C0_recheck5", "C11_planner_v5"]},
+  {"task": "swe_pallets__flask-5014", "conditions": ["C0_recheck5", "C11_planner_v5"]}
+ ]
+}
