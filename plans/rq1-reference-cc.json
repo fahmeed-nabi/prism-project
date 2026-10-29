@@ -1,0 +1,20 @@
+{
+ "note": "RQ1 reference points (plan 7.2): Claude Code with Headroom's proxy, RTK's hook or the context-mode plugin and no Prism module, against a same-time baseline (C0_recheck6), on the eight output-heavy synthetic tasks plus two SWE-bench instances where the agent runs tests (RTK hooks shell commands). Each record's `reference` field carries the tool's own savings report; the gateway measures the cost. 10 x 4 x 2 = 80 runs, 2026-10-29. Run with a short --out (the SWE instances).",
+ "model": "claude-sonnet-4-6",
+ "reps": 2,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "diff_review", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "doc_qa", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "sla_credit", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "api_changes", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "log_triage", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "lock_leak", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "suite_fix", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "bug_fix", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "swe_pytest-dev__pytest-7432", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]},
+  {"task": "swe_psf__requests-5414", "conditions": ["C0_recheck6", "R1_headroom", "R2_rtk", "R3_context_mode"]}
+ ]
+}
