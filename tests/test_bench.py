@@ -6,13 +6,13 @@ import pytest
 from prism.bench.conditions import CONDITIONS, config_for
 from prism.bench.metrics import run_metrics
 from prism.bench.report import bootstrap_ci, summarize
-from prism.bench.tasks import TASKS
+from prism.bench.tasks import SYNTHETIC, TASKS
 from prism.bench.tasks.base import ANSWER_FILE, state_digest
 from prism.bench.tasks.bug_fix import BugFix
 from prism.bench.tasks.repo_qa import CALLERS, TARGET, TARGET_FN
 
 
-@pytest.mark.parametrize("task_id", sorted(TASKS))
+@pytest.mark.parametrize("task_id", sorted(SYNTHETIC))  # SWE-bench tasks need their repos: test_swe
 def test_task_setup_is_deterministic(tmp_path, task_id):
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
