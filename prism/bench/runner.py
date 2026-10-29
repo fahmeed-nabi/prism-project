@@ -44,6 +44,7 @@ from prism.bench.recovery import (
     runner_lock,
     sleep_until,
 )
+from prism.bench.reference import reference_for
 from prism.bench.tasks import TASKS, Task
 from prism.bench.tasks.base import state_digest
 from prism.core.store import Store
@@ -132,6 +133,11 @@ class Bench:
             upstream = f"http://127.0.0.1:{mock_server.server_port}"
         else:
             upstream = self.upstream
+        ref = reference_for(spec.condition, run_dir)  # an external tool (RQ1), Claude Code only
+        if ref is not None:
+            if spec.harness != "claude_code":
+                raise ValueError(f"{spec.condition} is a Claude Code reference point")
+            upstream = ref.start(upstream)  # Headroom's proxy sits between the gateway and the API
         gw_server, port = self._start_gateway(upstream)
 
         key = "sk-mock" if self.mock else self.api_key
@@ -148,10 +154,13 @@ class Bench:
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key,
                                         extra={**config["adapters"].get("claude_code", {}).get("env", {}),
-                                               **overrides, **task_env})
+                                               **overrides, **task_env,
+                                               **(ref.env() if ref else {})})
             cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns,
                                     servers=task.mcp_servers(),
-                                    router=router_enabled(config["modules"]))
+                                    router=router_enabled(config["modules"]),
+                                    extra_hooks=ref.hooks() if ref else None,
+                                    extra_args=ref.claude_args() if ref else None)
         elif spec.harness == "pi":
             env = pi_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key)
@@ -171,6 +180,10 @@ class Bench:
             stderr = stderr.decode() if isinstance(stderr, bytes) else stderr
         wall = time.monotonic() - t0
         gw_server.shutdown()
+        reported = None
+        if ref is not None:
+            reported = ref.report()  # the tool's own savings account, before its proxy goes away
+            ref.stop()
         if mock_server is not None:
             mock_server.shutdown()
         (run_dir / "harness_stdout.json").write_text(stdout, encoding="utf-8")
@@ -199,6 +212,7 @@ class Bench:
             "harness_turns": harness_out.get("num_turns"),
             "harness_is_error": harness_out.get("is_error"),
             "metrics": metrics, "config": config, "versions": self.versions,
+            "reference": reported,  # RQ1: what the external tool says it saved
         }
         with open(self.out / "results.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")

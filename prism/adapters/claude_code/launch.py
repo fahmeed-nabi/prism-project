@@ -16,12 +16,18 @@ def hook_command(python: str = sys.executable) -> str:
     return f'"{python}" -m prism.adapters.claude_code.hook'
 
 
-def settings(python: str = sys.executable, hooks: bool = True) -> dict:
-    if not hooks:
-        return {}
-    entry = [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(python),
-                                          "timeout": 120}]}]  # M3 worker calls run inside
-    return {"hooks": {"PreToolUse": entry, "PostToolUse": entry, "PostToolUseFailure": entry}}
+def settings(python: str = sys.executable, hooks: bool = True,
+             extra_hooks: dict[str, list[dict]] | None = None) -> dict:
+    """Prism's hooks, plus ``extra_hooks`` (event -> entries) a reference tool brings along."""
+    out: dict = {}
+    if hooks:
+        entry = [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(python),
+                                              "timeout": 120}]}]  # M3 worker calls run inside
+        out["hooks"] = {"PreToolUse": list(entry), "PostToolUse": list(entry),
+                        "PostToolUseFailure": list(entry)}
+    for event, entries in (extra_hooks or {}).items():
+        out.setdefault("hooks", {}).setdefault(event, []).extend(entries)
+    return out
 
 
 def mcp_config(env: dict[str, str], python: str = sys.executable,
@@ -65,12 +71,15 @@ def environment(base_url: str, run_id: str, db: str, config_path: str | None = N
 
 def command(prompt: str, model: str, env: dict[str, str], hooks: bool = True,
             mcp: bool = True, max_turns: int | None = None, claude_bin: str = "claude",
-            servers: list[dict] | None = None, router: bool = False) -> list[str]:
+            servers: list[dict] | None = None, router: bool = False,
+            extra_hooks: dict[str, list[dict]] | None = None,
+            extra_args: list[str] | None = None) -> list[str]:
     cmd = [claude_bin, "-p", prompt, "--output-format", "json", "--model", model,
            "--permission-mode", "bypassPermissions", "--setting-sources", "project,local",
-           "--strict-mcp-config", "--settings", json.dumps(settings(hooks=hooks))]
+           "--strict-mcp-config", "--settings", json.dumps(settings(hooks=hooks, extra_hooks=extra_hooks))]
     if mcp:
         cmd += ["--mcp-config", json.dumps(mcp_config(env, servers=servers, router=router))]
     if max_turns:
         cmd += ["--max-turns", str(max_turns)]
+    cmd += list(extra_args or [])
     return cmd
