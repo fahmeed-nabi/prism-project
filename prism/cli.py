@@ -69,7 +69,7 @@ def _bench_run(args: argparse.Namespace) -> int:
     from prism.bench.conditions import CONDITIONS
     from prism.bench.recovery import Plan, RecoveryPolicy
     from prism.bench.runner import SUBSCRIPTION_PI, Bench
-    from prism.bench.tasks import TASKS
+    from prism.bench.tasks import SYNTHETIC
 
     if args.resume and not args.out:
         print("--resume needs --out <the run directory to continue>")
@@ -80,7 +80,7 @@ def _bench_run(args: argparse.Namespace) -> int:
     elif args.resume and saved.is_file() and not (args.tasks or args.conditions):
         plan = Plan.load(saved)  # continue exactly the matrix that was started
     else:
-        plan = Plan.grid(args.tasks.split(",") if args.tasks else list(TASKS),
+        plan = Plan.grid(args.tasks.split(",") if args.tasks else list(SYNTHETIC),
                          args.conditions.split(",") if args.conditions else list(CONDITIONS),
                          args.reps, args.model, args.harnesses.split(","))
     api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -171,6 +171,53 @@ def _planner_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _bench_swe(args: argparse.Namespace) -> int:
+    from prism.bench.tasks import swe
+
+    if args.swe_cmd == "fetch":
+        for inst in swe.fetch(args.ids):
+            print(f"{inst.instance_id}: {inst.repo} v{inst.version}, {len(inst.fail_to_pass)} FAIL_TO_PASS, "
+                  f"{len(inst.pass_to_pass)} PASS_TO_PASS -> {inst.task_id}")
+        return 0
+    insts = swe.load_instances()
+    ids = args.ids or sorted(insts)
+    missing = [i for i in ids if i not in insts]
+    if missing:
+        print(f"not fetched: {', '.join(missing)} (prism bench swe fetch <id>...)")
+        return 2
+    if args.swe_cmd == "list":
+        for i in ids:
+            inst, loc = insts[i], insts[i].local
+            state = ("ok" if loc.get("ok") else "FAILED" if loc else "unvalidated")
+            extra = (f", {len(loc['fail_to_pass'])}/{len(inst.fail_to_pass)} f2p "
+                     f"{len(loc['pass_to_pass'])}/{len(inst.pass_to_pass)} p2p hold here"
+                     if loc.get("ok") else f": {loc.get('error', '')}" if loc else "")
+            print(f"{inst.task_id:<40} {inst.repo:<18} v{inst.version:<8} {inst.difficulty:<16} "
+                  f"python {inst.spec.python}  {state}{extra}")
+        return 0
+    failed = 0
+    for i in ids:
+        inst = insts[i]
+        print(f"validating {i} ...", flush=True)
+        try:
+            result = swe.validate(inst)
+        except Exception as e:  # noqa: BLE001 - one bad instance must not stop the rest
+            result = {"ok": False, "error": f"{type(e).__name__}: {str(e)[-500:]}"}
+            inst.local = result
+        inst.save()
+        if result.get("ok"):
+            print(f"  ok: {len(result['fail_to_pass'])} FAIL_TO_PASS, {len(result['pass_to_pass'])} "
+                  f"PASS_TO_PASS hold here (dropped {len(result['f2p_dropped'])}/"
+                  f"{len(result['p2p_dropped'])}); tests take {result['test_seconds']}s")
+        else:
+            failed += 1
+            why = result.get("error") or ", ".join(
+                f"{t.rsplit('::', 1)[-1]}: {result['f2p_before'][t]} -> {result['f2p_after'][t]}"
+                for t in result.get("f2p_dropped", []))
+            print(f"  FAILED: {why}")
+    return 1 if failed else 0
+
+
 def _bench_backfill(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -210,7 +257,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("bench", help="PrismBench").add_subparsers(dest="bench_cmd", required=True)
     br = b.add_parser("run", help="run a task x condition matrix")
-    br.add_argument("--tasks", help="comma-separated (default: all)")
+    br.add_argument("--tasks", help="comma-separated (default: all synthetic tasks; SWE-bench tasks "
+                                    "swe_<instance_id> are named explicitly)")
     br.add_argument("--conditions", help="comma-separated (default: all)")
     br.add_argument("--reps", type=int, default=1)
     br.add_argument("--harnesses", default="claude_code", help="comma-separated: claude_code,pi")
@@ -255,6 +303,16 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--outcome-priors", action="store_true",
                     help="v5: price a module by its measured end-to-end effect on the class (F37)")
     pr.set_defaults(fn=_planner_replay)
+    sw = b.add_parser("swe", help="SWE-bench Verified instances as tasks (swe_<instance_id>)")
+    swsub = sw.add_subparsers(dest="swe_cmd", required=True)
+    for name, helptext, ids_help in (
+            ("fetch", "download instances from the dataset into the package", "instance ids"),
+            ("validate", "prove instances on this machine (base fails, gold patch passes)",
+             "instance ids (default: all fetched)"),
+            ("list", "show fetched instances and their validation", "instance ids (default: all)")):
+        sp = swsub.add_parser(name, help=helptext)
+        sp.add_argument("ids", nargs="+" if name == "fetch" else "*", help=ids_help)
+        sp.set_defaults(fn=_bench_swe)
     bf = b.add_parser("backfill-targets",
                       help="fill tool_call targets/sources from Claude Code transcripts (runs before 2026-10-21)")
     bf.add_argument("runs", nargs="+", help="bench out dirs (or prism.sqlite files)")

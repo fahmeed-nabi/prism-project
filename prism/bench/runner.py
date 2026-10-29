@@ -143,17 +143,19 @@ class Bench:
             self.store.log_event(run_id, "native_override_unavailable", "", feature=item)
         if config.get("planner", {}).get("enabled") and task.mcp_servers():
             overrides.setdefault("ENABLE_TOOL_SEARCH", "true")  # F12: native beats the router
+        task_env = task.environment(work)
         if spec.harness == "claude_code":
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key,
                                         extra={**config["adapters"].get("claude_code", {}).get("env", {}),
-                                               **overrides})
+                                               **overrides, **task_env})
             cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns,
                                     servers=task.mcp_servers(),
                                     router=router_enabled(config["modules"]))
         elif spec.harness == "pi":
             env = pi_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key)
+            env.update(task_env)
             cmd = pi_launch.command(task.prompt, spec.model)
         else:
             raise ValueError(f"unknown harness {spec.harness!r}; known: {HARNESSES}")

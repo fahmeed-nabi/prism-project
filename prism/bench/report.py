@@ -9,8 +9,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from prism.bench.conditions import PLANNER
+
 BASELINE = "C0_baseline"
-PLANNER_PREFIX = ("C7", "C8", "C9")  # conditions whose config has a Planner (see conditions.PLANNER)
+PLANNER_PREFIX = tuple(sorted({c.split("_", 1)[0] for c in PLANNER}))  # C7, C8, C9, C10, C11, ...
 
 
 def load(path: str | Path) -> list[dict[str, Any]]:

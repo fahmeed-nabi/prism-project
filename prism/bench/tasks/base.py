@@ -39,6 +39,10 @@ class Task:
 
     harnesses: tuple[str, ...] = ("claude_code", "pi")
 
+    def environment(self, work: Path) -> dict[str, str]:
+        """Extra environment for the harness process (e.g. a task-specific virtualenv on PATH)."""
+        return {}
+
     def mcp_servers(self) -> list[dict[str, Any]]:
         """MCP servers the task needs attached ({name, command, args})."""
         return []
@@ -62,10 +66,18 @@ def state_digest(root: Path) -> str:
     """Content hash of a task's initial workspace (recorded per run for reproducibility).
     ``.git`` is skipped (its index holds timestamps); a repo's state is its committed content."""
     h = hashlib.sha256()
+    root = long_path(root)
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d != ".git")
-        for name in sorted(filenames):
+        for name in sorted(n for n in filenames if n != ".git"):  # a worktree's .git is a file
             p = Path(dirpath, name)
             h.update(p.relative_to(root).as_posix().encode() + b"\0")
             h.update(p.read_bytes())
     return h.hexdigest()[:16]
+
+
+def long_path(path: Path) -> Path:
+    """Windows: the extended-length form, so files deeper than the 260-character limit (a real
+    repository's test trees under a run directory) can still be read."""
+    s = os.path.abspath(path)
+    return Path(s if os.name != "nt" or s.startswith("\\\\?\\") else "\\\\?\\" + s)
