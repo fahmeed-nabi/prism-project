@@ -179,6 +179,16 @@ def _bench_swe(args: argparse.Namespace) -> int:
             print(f"{inst.instance_id}: {inst.repo} v{inst.version}, {len(inst.fail_to_pass)} FAIL_TO_PASS, "
                   f"{len(inst.pass_to_pass)} PASS_TO_PASS -> {inst.task_id}")
         return 0
+    if args.swe_cmd == "regrade":
+        from pathlib import Path
+
+        tasks = [i if i.startswith(swe.TASK_PREFIX) else swe.TASK_PREFIX + i for i in args.ids] or None
+        changed = swe.regrade(Path(args.out), tasks)
+        for r in changed:
+            was = r["regraded_from"]
+            print(f"{r['run_id']}: {was['success']} ({was['check_detail']}) -> {r['success']} ({r['check_detail']})")
+        print(f"{len(changed)} records changed in {Path(args.out) / 'results.jsonl'}")
+        return 0
     insts = swe.load_instances()
     ids = args.ids or sorted(insts)
     missing = [i for i in ids if i not in insts]
@@ -313,6 +323,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp = swsub.add_parser(name, help=helptext)
         sp.add_argument("ids", nargs="+" if name == "fetch" else "*", help=ids_help)
         sp.set_defaults(fn=_bench_swe)
+    rg = swsub.add_parser("regrade", help="grade finished runs again from their work trees "
+                                         "(after a checker fix) and rewrite results.jsonl")
+    rg.add_argument("out", help="bench out dir")
+    rg.add_argument("ids", nargs="*", help="instance ids (default: every SWE run in the dir)")
+    rg.set_defaults(fn=_bench_swe)
     bf = b.add_parser("backfill-targets",
                       help="fill tool_call targets/sources from Claude Code transcripts (runs before 2026-10-21)")
     bf.add_argument("runs", nargs="+", help="bench out dirs (or prism.sqlite files)")

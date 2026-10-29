@@ -57,7 +57,8 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "C0_recheck": {},
     "C0_recheck2": {},  # the same, alongside C8 (a week after C0_recheck)
     "C0_recheck3": {},  # alongside C9
-    "C0_recheck5": {},  # alongside C10 and C11 (one batch)
+    "C0_recheck5": {},  # alongside C10 and C11 (one batch), and the SWE-bench pilot
+    "C0_recheck6": {},  # alongside the RQ1 reference tools (R1-R3)
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -69,6 +70,12 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Harness-native reference points (plan §5.5): the native feature is that harness's baseline.
     # Claude Code tool search defers MCP and most built-in tool schemas behind ToolSearch.
     "N_cc_toolsearch": {},
+    # External reference points (plan §7.2, RQ1): Claude Code with a third-party context tool
+    # and no Prism module; the gateway only observes and the tool's own savings report is
+    # recorded next to the measured cost (bench/reference.py).
+    "R1_headroom": {},
+    "R2_rtk": {},
+    "R3_context_mode": {},
 }
 
 
@@ -97,6 +104,7 @@ PLANNER: dict[str, dict[str, Any]] = {
 BASELINE_OF: dict[str, str] = {
     "C7_planner": "C0_recheck", "C9_planner_v3": "C0_recheck3", "C10_planner_v4": "C0_recheck5",
     "C11_planner_v5": "C0_recheck5",
+    "R1_headroom": "C0_recheck6", "R2_rtk": "C0_recheck6", "R3_context_mode": "C0_recheck6",
 }
 
 

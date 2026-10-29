@@ -78,7 +78,9 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] **Large-output tasks** (F11/F14): `suite_fix` (~200KB test report), `doc_qa` (143KB handbook), `diff_review` (3,500-line refactor diff)
 - [x] Full-matrix plan: [plans/full-matrix-cc.json](../plans/full-matrix-cc.json), 210 runs
 - [x] **SWE-bench Verified task source** (plan §7.1): `swe_<instance_id>` tasks from the dataset, per-instance `uv` environments following the harness's constants, single-commit checkouts, harness-identical grading; `prism bench swe fetch|validate|list`; 28 instances from pytest, pylint, sphinx, requests, flask and seaborn validated on this machine, 4 platform-bound ones dropped ([results](results/2026-10-29-swe-bench-tasks.md), F42)
-- [ ] SWE-bench live pilot: 10 instances × (C0_recheck5, C11) × 2 reps ([plans/swe-pilot-cc.json](../plans/swe-pilot-cc.json)); then the full validated slice
+- [x] **SWE-bench live pilot**: 40 runs, $17.47, Oct 29 ([results](results/2026-10-29-swe-pilot.md), F43). 8 of 10 instances solved by every run of both conditions; the Planner averages **+55%** (+15% without one runaway): the real outputs are small (peak context 33–45K), the Planner priced nothing in half the cells, and cells with no decision still differed (more calls, more subagents) in ways two reps cannot attribute. Eight runs regraded after a checker fix (`prism bench swe regrade`)
+- [ ] SWE-bench full validated slice, ≥3 reps, with a hooks-but-no-Planner cell so "Prism present, Planner idle" is measured directly (F43)
+- [ ] Real tasks that read a lot (repository QA, real diff review from SWE-bench gold patches): where the synthetic results were strongest
 - [ ] SWE-bench: django (its own test runner and parser) and sympy (`bin/test`) would broaden the slice most
 - [x] **Full matrix** on Claude Code: 210 runs, 5 reps, 210/210 succeeded, $53.66 API-equivalent, Oct 16–18 ([results](results/2026-10-18-full-matrix-cc.md), F18–F23). Pi only if an API key is added
 - [x] Keep the machine awake during a matrix (two runs stalled through sleep)
@@ -86,8 +88,9 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] Planner (C7) runs with a same-time C0_recheck baseline: 80/80 succeeded, $17.26, Oct 18–19
 - [ ] Masking (C2) runs on long-context tasks (live contexts peak at ~40–50K, below M2's 75K trigger)
 - [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
-- [ ] Reference runs: Headroom `wrap`, RTK, context-mode (plan §7.2)
-- [ ] Reported-vs-real gap for those tools (RQ1)
+- [x] **Reference conditions built**: `R1_headroom` (Headroom's proxy behind the gateway), `R2_rtk` (its hook and awareness text in the run's settings), `R3_context_mode` (the plugin per session), each recording the tool's own savings report next to the measured cost; mock and one live run each pass ([results](results/2026-10-29-rq1-reference-conditions.md))
+- [ ] Reference batch: [plans/rq1-reference-cc.json](../plans/rq1-reference-cc.json), 80 runs (8 synthetic + 2 SWE tasks × {C0_recheck6, R1, R2, R3} × 2 reps), ~$25
+- [ ] Reported-vs-real gap for those tools (RQ1): preview from the smoke run, Headroom's ledger values its savings at $0.28 on a run that cost $0.22 end to end
 
 ## 4. Experiments done
 
@@ -108,10 +111,10 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] Checkpoint write-ups: [foundation](checkpoints/2026-10-13-foundation.md), [second harness](checkpoints/2026-10-13-second-harness.md)
 - [x] Results pages: dry runs, M1a probe, calibration, pilot
 - [x] **Checkpoint talk slides** (Oct 26–30): 8-slide, 5-minute deck with speaker notes; proposal feedback mapped ([checkpoints/2026-10-18-checkpoint-talk.md](checkpoints/2026-10-18-checkpoint-talk.md))
-- [ ] Rehearse the talk to 5:00; share the deck link if it is submitted
+- [x] Checkpoint talk and demo given (week of Oct 26)
 - [x] Live dashboard / checkpoint demo (`prism demo live|replay`): one task with and without Prism side by side, with running cost, peak context, tool calls, Planner decisions and priced options, a cost chart and the outcome; replay of recorded runs as the fallback
 - [x] Demo replay runs recorded (`runs/demo-recorded`: 3 pairs on `diff_review`, all correct, −27% / −41% / −52%); benchmark view (key 2) with all runs and the module × harness map; [runbook and script](checkpoints/2026-10-21-demo.md); layout checked at 1600×900 and 1280×720
-- [ ] Rehearse the 4-minute script aloud with the replay; check the room's projector
+- [x] Demo rehearsed and given with the replay
 - [ ] Final report
 - [ ] Final presentation + live demo
 - [ ] Results dataset release (configs + results.jsonl + task digests)

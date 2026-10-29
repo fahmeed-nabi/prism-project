@@ -12,7 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
-headroom = ["headroom-ai>=0.40"]
+headroom = ["headroom-ai[proxy]>=0.40"]  # M4's backend, and the R1_headroom reference proxy
 delegate = ["anthropic>=1.13,<2"]
 
 [project.scripts]
