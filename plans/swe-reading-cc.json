@@ -1,0 +1,30 @@
+{
+ "note": "Reading tasks on SWE-bench repositories (2026-10-31): locate the fix (swe_locate_, kind repo_qa) and review the fix inside a real catch-up commit of 3-27K changed lines (swe_review_, kind diff) on ten instances, seven of them from the fix pilot (plans/swe-pilot-cc.json) for a cross-task comparison, plus sphinx-9258 as the largest diff. Planner v5 against a same-time baseline and the idle control (C11_planner_idle: priced and logged, never applied), so Prism's presence and its decisions are measured apart (F43). 10 x 2 x 3 x 2 = 120 runs. Run with a short --out.",
+ "model": "claude-sonnet-4-6",
+ "reps": 2,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "swe_locate_pallets__flask-5014", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_pallets__flask-5014", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_psf__requests-5414", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_psf__requests-5414", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_pylint-dev__pylint-4970", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_pylint-dev__pylint-4970", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_pylint-dev__pylint-6903", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_pylint-dev__pylint-6903", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_pytest-dev__pytest-10081", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_pytest-dev__pytest-10081", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_pytest-dev__pytest-7432", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_pytest-dev__pytest-7432", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_pytest-dev__pytest-7521", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_pytest-dev__pytest-7521", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_sphinx-doc__sphinx-9591", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_sphinx-doc__sphinx-9591", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_sphinx-doc__sphinx-8721", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_sphinx-doc__sphinx-8721", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_locate_sphinx-doc__sphinx-9258", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_review_sphinx-doc__sphinx-9258", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]}
+ ]
+}
