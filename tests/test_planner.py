@@ -195,6 +195,27 @@ def test_tie_margin_keeps_near_ties_unchanged(session):
     assert Planner(DOC_PRIORS, tie_margin=gain - 0.01).decide(res, session, [m3]) is not None
 
 
+def test_idle_planner_prices_and_logs_but_never_applies(session, make_session, store):
+    """The control cell (C11_planner_idle): the decision is made and logged with what it would
+    have done, and the output is left alone."""
+    res = res_for("Read", {"file_path": "/w/handbook/tariff.md"}, "read", words(15000))
+    m3 = Stub("m3_delegate")
+    assert Planner(DOC_PRIORS).decide(res, session, [m3]) is not None and m3.calls == 1
+    idle = Stub("m3_delegate")
+    assert Planner(DOC_PRIORS, idle=True).decide(res, session, [idle]) is None and idle.calls == 0
+    ev = session.store.events(session.run_id, "plan")[-1]["data"]
+    assert ev["chosen"] == "leave" and ev["idle"] is True and ev["would"] == "m3_delegate"
+    assert len(ev["options"]) == 2  # priced as the live Planner prices it
+    from prism.bench.conditions import CONDITIONS, PLANNER, baseline_of, config_for
+
+    assert CONDITIONS["C11_planner_idle"] == CONDITIONS["C11_planner_v5"]
+    assert PLANNER["C11_planner_idle"] == {**PLANNER["C11_planner_v5"], "idle": True}
+    assert baseline_of("C11_planner_idle") == "C0_recheck7"
+    s = make_session(modules=config_for("C11_planner_idle")["modules"], run_id="idle")
+    s.config.planner = config_for("C11_planner_idle")["planner"]
+    assert Runtime.build(s, ALL, layer="tool").planner.idle is True
+
+
 def test_upper_bound():
     assert upper_bound(0.5, 0, 1.0) == 1.0  # never measured: assume the worst
     assert upper_bound(0.3, 20, 0.0) == pytest.approx(0.3)

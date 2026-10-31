@@ -52,6 +52,11 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # class has been measured (paired cost against the baseline, per token rewritten), that
     # measurement prices the option instead of the token accounting. Same modules as C7.
     "C11_planner_v5": {**M3, **M1B, **M4},
+    # Control: Planner v5 priced and logged but never applied. Everything else a C11 run carries
+    # (the hooks' work per tool event, the modules loaded, the Bash exit-code wrapper, the
+    # prism_expand tool) with none of the rewrites, so C11_idle - C0 is the cost of Prism's
+    # presence and C11 - C11_idle the cost of its decisions (F43).
+    "C11_planner_idle": {**M3, **M1B, **M4},
     # The unmodified harness again, run alongside a later condition: measures drift since the
     # original C0 runs (model, API, cache behavior) so later conditions get a same-time baseline.
     "C0_recheck": {},
@@ -59,6 +64,7 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "C0_recheck3": {},  # alongside C9
     "C0_recheck5": {},  # alongside C10 and C11 (one batch), and the SWE-bench pilot
     "C0_recheck6": {},  # alongside the RQ1 reference tools (R1-R3)
+    "C0_recheck7": {},  # alongside C11 and C11_planner_idle on the SWE-bench slice and reading tasks
     # Baseline-variant ablations (run on the tasks where each module matters most).
     "A_m4_truncate": {"m4_offload": {"variant": "truncate"}},
     "A_m4_dedupe": {"m4_offload": {"variant": "dedupe"}},
@@ -98,6 +104,7 @@ PLANNER: dict[str, dict[str, Any]] = {
                        "pessimism": 1.0, "tie_margin": 0.05, "leave_debt": True,
                        "relative_expand": True, "measured_turn": True, "outcome_priors": True},
 }
+PLANNER["C11_planner_idle"] = {**PLANNER["C11_planner_v5"], "idle": True}
 
 # The baseline a condition's runs are paired with: the same-time one where there is one. Used
 # by the outcome priors (a run's effect is its cost minus its baseline's, same task and rep).
@@ -105,6 +112,7 @@ BASELINE_OF: dict[str, str] = {
     "C7_planner": "C0_recheck", "C9_planner_v3": "C0_recheck3", "C10_planner_v4": "C0_recheck5",
     "C11_planner_v5": "C0_recheck5",
     "R1_headroom": "C0_recheck6", "R2_rtk": "C0_recheck6", "R3_context_mode": "C0_recheck6",
+    "C11_planner_idle": "C0_recheck7",
 }
 
 

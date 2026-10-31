@@ -70,6 +70,16 @@ v5 option (off by default):
                   unmeasured or thinly measured (< ``min_outcome_runs``) pairs keep the
                   accounting. Outcomes are never borrowed across classes
 
+Control (off by default):
+  idle  price every output and log the decision exactly as above, but never apply it: the
+        output is always left alone. A run with the Planner idle carries everything else a
+        Planner run carries (the hooks' work per tool event, the modules loaded, the Bash
+        exit-code wrapper, the prism_expand tool) and none of its rewrites, so paired against
+        the baseline it measures the cost of Prism's presence, and paired against the live
+        Planner the cost of its decisions (F43: on real repositories, cells where the Planner
+        decided nothing still differed from the baseline). The logged ``would`` field is the
+        option the Planner would have applied
+
 Every decision logs its inputs (size, class, prices, eligible modules), so ``replay`` can price
 the same decision again under other priors, e.g. priors calibrated without the task (§6.4).
 """
@@ -164,7 +174,7 @@ class Planner:
                  horizon: float | None = None, readback: bool = False, tie_margin: float = 0.0,
                  pessimism: float = 0.0, leave_debt: bool = False, failure_usd: float = 0.0,
                  relative_expand: bool = False, measured_turn: bool = False,
-                 outcome_priors: bool = False, min_outcome_runs: int = 3):
+                 outcome_priors: bool = False, min_outcome_runs: int = 3, idle: bool = False):
         self.priors = priors or Priors.load()
         self.latency_usd_per_s = latency_usd_per_s
         self.horizon = self.priors.remaining_calls if horizon is None else horizon
@@ -177,6 +187,7 @@ class Planner:
         self.measured_turn = measured_turn
         self.outcome_priors = outcome_priors
         self.min_outcome_runs = min_outcome_runs
+        self.idle = idle
 
     # -- pricing ------------------------------------------------------------------------------
     def keep(self, tokens: float, pr: Prices) -> float:
@@ -294,7 +305,7 @@ class Planner:
         by_name = {m.name: m for m in eligible}
         chosen, out = "leave", None
         for o in self.ranked(opts):
-            if not o.module:
+            if not o.module or self.idle:
                 break
             # applying can take a while (M3's worker call); the decision itself is made now
             s.log("plan_apply", o.module, call_id=res.call.call_id, cost_usd=round(o.cost, 5))
@@ -309,6 +320,7 @@ class Planner:
               tie_margin=self.tie_margin, pessimism=self.pessimism, leave_debt=self.leave_debt,
               failure_usd=self.failure_usd, relative_expand=self.relative_expand,
               measured_turn=self.measured_turn, outcome_priors=self.outcome_priors,
+              idle=self.idle, would=self.choice(opts),
               prices=pr.as_dict(), options=[o.as_dict() for o in opts])
         return out
 
