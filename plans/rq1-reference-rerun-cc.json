@@ -1,0 +1,20 @@
+{
+ "note": "RQ1 reference points, R2 and R3 again (2026-10-31): the first batch (plans/rq1-reference-cc.json, Oct 30) ran RTK with its executable missing from the agent's PATH (every rewritten command failed) and context-mode without its MCP server (--strict-mcp-config keeps a plugin's server out), so those cells measured broken attachments. Same tasks and reps as the first batch; paired against its C0_recheck6 runs (same day). 10 x 2 x 2 = 40 runs. Run with a short --out.",
+ "model": "claude-sonnet-4-6",
+ "reps": 2,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "diff_review", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "doc_qa", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "sla_credit", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "api_changes", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "log_triage", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "lock_leak", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "suite_fix", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "bug_fix", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "swe_pytest-dev__pytest-7432", "conditions": ["R2_rtk", "R3_context_mode"]},
+  {"task": "swe_psf__requests-5414", "conditions": ["R2_rtk", "R3_context_mode"]}
+ ]
+}

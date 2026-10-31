@@ -11,7 +11,7 @@ import pytest
 from prism.adapters.claude_code import launch
 from prism.bench import reference
 from prism.bench.conditions import CONDITIONS, config_for
-from prism.bench.reference import REFERENCE, ContextMode, Headroom, _delta, reference_for
+from prism.bench.reference import REFERENCE, ContextMode, Headroom, _delta, merge_env, reference_for
 
 
 def test_reference_conditions_run_no_prism_module():
@@ -48,6 +48,12 @@ def test_rtk_attaches_its_hook_and_awareness_text(tmp_path, monkeypatch):
     r = reference_for("R2_rtk", tmp_path)
     assert r.hooks()["PreToolUse"][0]["hooks"][0]["command"] == r'"C:\tools\rtk.exe" hook claude'
     assert r.claude_args()[0] == "--append-system-prompt-file"
+    # the rewritten ``rtk <cmd>`` must resolve in the agent's shell, ahead of nothing else
+    assert r.env() == {"PATH": r"C:\tools"}
+    merged = merge_env({"PATH": r"C:\venv\Scripts;C:\base", "X": "1"}, {"PATH": r"C:\tools", "Y": "2"})
+    assert merged == {"PATH": r"C:\tools;C:\venv\Scripts;C:\base", "X": "1", "Y": "2"}
+    assert merge_env({"X": "1"}, {"PATH": r"C:\tools"})["PATH"].startswith(r"C:\tools;")
+    assert merge_env({"PATH": "a"}, {"Y": "2"}) == {"PATH": "a", "Y": "2"}
     rep = r.report()
     assert rep["delta"] == {"total_commands": 3, "total_saved": 1200} and rep["tool"] == "rtk"
 
@@ -62,6 +68,11 @@ def test_context_mode_keeps_its_state_in_the_run_dir_and_reports_its_stats(tmp_p
     r = reference_for("R3_context_mode", tmp_path / "run")
     assert r.claude_args() == ["--plugin-dir", str(tmp_path / "ref" / "context-mode")]
     assert r.env()["CONTEXT_MODE_DIR"] == str(tmp_path / "run" / "context-mode")
+    # --strict-mcp-config keeps the plugin's own server out: it is attached by name
+    (srv,) = r.mcp_servers()
+    assert srv["name"] == "context-mode" and srv["args"] == [str(tmp_path / "ref" / "context-mode" / "start.mjs")]
+    cmd = launch.command("p", "m", {}, servers=r.mcp_servers(), extra_args=r.claude_args())
+    assert "context-mode" in json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
     sessions = tmp_path / "run" / "context-mode" / "sessions"
     sessions.mkdir(parents=True)
     (sessions / "stats-abc.json").write_text(json.dumps({"total_calls": 3, "kept_out": 40_000,

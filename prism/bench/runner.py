@@ -44,7 +44,7 @@ from prism.bench.recovery import (
     runner_lock,
     sleep_until,
 )
-from prism.bench.reference import reference_for
+from prism.bench.reference import merge_env, reference_for
 from prism.bench.tasks import TASKS, Task
 from prism.bench.tasks.base import state_digest
 from prism.core.store import Store
@@ -151,13 +151,12 @@ class Bench:
             overrides.setdefault("ENABLE_TOOL_SEARCH", "true")  # F12: native beats the router
         task_env = task.environment(work)
         if spec.harness == "claude_code":
+            extra = {**config["adapters"].get("claude_code", {}).get("env", {}), **overrides, **task_env}
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key,
-                                        extra={**config["adapters"].get("claude_code", {}).get("env", {}),
-                                               **overrides, **task_env,
-                                               **(ref.env() if ref else {})})
+                                        extra=merge_env(extra, ref.env()) if ref else extra)
             cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns,
-                                    servers=task.mcp_servers(),
+                                    servers=task.mcp_servers() + (ref.mcp_servers() if ref else []),
                                     router=router_enabled(config["modules"]),
                                     extra_hooks=ref.hooks() if ref else None,
                                     extra_args=ref.claude_args() if ref else None)
