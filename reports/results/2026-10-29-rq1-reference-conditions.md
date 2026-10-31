@@ -1,6 +1,6 @@
 # RQ1 reference conditions: Headroom, RTK and context-mode as shipped
 
-**Date:** 2026-10-29. **Status:** built, verified offline and with one live run each; the batch is planned ([plans/rq1-reference-cc.json](../../plans/rq1-reference-cc.json)) and not yet run.
+**Date:** 2026-10-29. **Status:** built, verified offline and with one live run each; the batch ran Oct 30–31, results and findings F44–F45 in [2026-10-31-rq1-reference-batch.md](2026-10-31-rq1-reference-batch.md). Two attachment details changed after the first batch (Oct 31): RTK's directory is prepended to the agent's PATH (the rewritten `rtk <cmd>` must resolve in the agent's shell), and context-mode's MCP server is named in the run's MCP config (`--strict-mcp-config` keeps a plugin's own server out).
 
 RQ1 asks whether the savings a context tool reports for itself survive end-to-end accounting. Prism's own modules were answered in F19; the external reference points the plan names (§7.2: Headroom `wrap`, RTK, context-mode) were still missing. Three conditions now attach each tool to Claude Code the way its own documentation does, run no Prism module, and record two numbers per run: what the gateway measured the run to cost, and what the tool says it saved.
 

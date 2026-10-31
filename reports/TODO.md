@@ -79,8 +79,10 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] Full-matrix plan: [plans/full-matrix-cc.json](../plans/full-matrix-cc.json), 210 runs
 - [x] **SWE-bench Verified task source** (plan §7.1): `swe_<instance_id>` tasks from the dataset, per-instance `uv` environments following the harness's constants, single-commit checkouts, harness-identical grading; `prism bench swe fetch|validate|list`; 28 instances from pytest, pylint, sphinx, requests, flask and seaborn validated on this machine, 4 platform-bound ones dropped ([results](results/2026-10-29-swe-bench-tasks.md), F42)
 - [x] **SWE-bench live pilot**: 40 runs, $17.47, Oct 29 ([results](results/2026-10-29-swe-pilot.md), F43). 8 of 10 instances solved by every run of both conditions; the Planner averages **+55%** (+15% without one runaway): the real outputs are small (peak context 33–45K), the Planner priced nothing in half the cells, and cells with no decision still differed (more calls, more subagents) in ways two reps cannot attribute. Eight runs regraded after a checker fix (`prism bench swe regrade`)
-- [ ] SWE-bench full validated slice, ≥3 reps, with a hooks-but-no-Planner cell so "Prism present, Planner idle" is measured directly (F43)
-- [ ] Real tasks that read a lot (repository QA, real diff review from SWE-bench gold patches): where the synthetic results were strongest
+- [x] **Idle control** `C11_planner_idle` (Oct 31): Planner v5 prices and logs every output, applies none; everything else a C11 run carries. Paired, idle − C0 is the cost of Prism's presence and C11 − idle the cost of its decisions (F43)
+- [ ] SWE-bench full validated slice: [plans/swe-slice-cc.json](../plans/swe-slice-cc.json), 28 instances × {C0_recheck7, C11, C11_idle} × 3 reps = 252 runs, ~$100–130 (split over sessions with `--resume`)
+- [x] **Reading tasks on SWE-bench repositories** (Oct 31): `swe_locate_<id>` (where does the fix belong; `repo_qa`) and `swe_review_<id>` (which function in a real 3–27K-line catch-up commit is the fix; `diff`), ground truth from the maintainers' patch, `prism bench swe targets` ([results](results/2026-10-31-swe-reading-tasks.md))
+- [ ] Reading batch: [plans/swe-reading-cc.json](../plans/swe-reading-cc.json), 10 instances × {locate, review} × 3 conditions × 2 reps = 120 runs, ~$60–80
 - [ ] SWE-bench: django (its own test runner and parser) and sympy (`bin/test`) would broaden the slice most
 - [x] **Full matrix** on Claude Code: 210 runs, 5 reps, 210/210 succeeded, $53.66 API-equivalent, Oct 16–18 ([results](results/2026-10-18-full-matrix-cc.md), F18–F23). Pi only if an API key is added
 - [x] Keep the machine awake during a matrix (two runs stalled through sleep)
@@ -89,8 +91,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [ ] Masking (C2) runs on long-context tasks (live contexts peak at ~40–50K, below M2's 75K trigger)
 - [ ] Ablations on the tasks where each module matters (PD-Out tiers, recency vs. relevance, `lines` vs. `task_class`, exact vs. workspace cache, truncate/dedupe vs. Headroom)
 - [x] **Reference conditions built**: `R1_headroom` (Headroom's proxy behind the gateway), `R2_rtk` (its hook and awareness text in the run's settings), `R3_context_mode` (the plugin per session), each recording the tool's own savings report next to the measured cost; mock and one live run each pass ([results](results/2026-10-29-rq1-reference-conditions.md))
-- [ ] Reference batch: [plans/rq1-reference-cc.json](../plans/rq1-reference-cc.json), 80 runs (8 synthetic + 2 SWE tasks × {C0_recheck6, R1, R2, R3} × 2 reps), ~$25
-- [ ] Reported-vs-real gap for those tools (RQ1): preview from the smoke run, Headroom's ledger values its savings at $0.28 on a run that cost $0.22 end to end
+- [x] **Reference batch run**: [plans/rq1-reference-cc.json](../plans/rq1-reference-cc.json), 80/80 runs, $25.89, Oct 30. The R1 and C0 cells hold; the R2 and R3 cells measured broken attachments (rtk missing from the agent's PATH, so every rewritten command failed; `--strict-mcp-config` kept context-mode's MCP server out) and were rerun after the fix ([plans/rq1-reference-rerun-cc.json](../plans/rq1-reference-rerun-cc.json), 40 runs, Oct 31)
+- [x] **RQ1 answered** ([results](results/2026-10-31-rq1-reference-batch.md), F44–F45): Headroom −17%, RTK −14%, context-mode −12% end to end over 20 paired runs each (−16 to −24% on the synthetic tasks, +7 to +16% on the two SWE instances) against the Planner's −36%; Headroom's ledger claims 6.2× the measured saving, context-mode's 4.6×, RTK's a fiftieth of it; a tool's instructions without its tools save about as much as the tool
 
 ## 4. Experiments done
 
