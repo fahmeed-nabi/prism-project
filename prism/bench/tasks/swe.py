@@ -604,7 +604,8 @@ def regrade(out: Path, task_ids: list[str] | None = None) -> list[dict[str, Any]
         if not work.is_dir():
             continue
         task = TASKS[r["task"]]()
-        install_editable(task.instance, task.python().parent.parent, work)
+        if isinstance(task, SWETask):  # the reading tasks' review variant has no environment
+            install_editable(task.instance, task.python().parent.parent, work)
         check = task.check(work, "")
         if (check.success, check.detail) != (r["success"], r["check_detail"]):
             r.setdefault("regraded_from", {"success": r["success"], "check_detail": r["check_detail"]})

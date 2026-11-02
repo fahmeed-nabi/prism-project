@@ -37,6 +37,10 @@ class Decision:
 
     @property
     def chosen(self) -> str:
+        """What the Planner chose; for an idle Planner (the C11_planner_idle control, which
+        prices and logs but never applies), what it would have chosen."""
+        if self.plan.get("idle"):
+            return self.plan.get("would") or self.plan["chosen"]
         return self.plan["chosen"]
 
 

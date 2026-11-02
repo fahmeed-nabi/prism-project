@@ -205,6 +205,18 @@ def _bench_swe(args: argparse.Namespace) -> int:
             print(f"{inst.task_id:<40} {inst.repo:<18} v{inst.version:<8} {inst.difficulty:<16} "
                   f"python {inst.spec.python}  {state}{extra}")
         return 0
+    if args.swe_cmd == "targets":
+        from prism.bench.tasks import swe_read
+
+        print(f"{'instance':<28} {'review diff':<18} fix (file:function)")
+        for i in ids:
+            try:
+                d = swe_read.describe(insts[i])
+            except RuntimeError as e:
+                print(f"{i:<28} {e}")
+                continue
+            print(f"{i:<28} {d['depth']:>3} commits {d['lines']:>6,} lines  {', '.join(d['qualnames']) or '(no source file)'}")
+        return 0
     failed = 0
     for i in ids:
         inst = insts[i]
@@ -313,13 +325,17 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--outcome-priors", action="store_true",
                     help="v5: price a module by its measured end-to-end effect on the class (F37)")
     pr.set_defaults(fn=_planner_replay)
-    sw = b.add_parser("swe", help="SWE-bench Verified instances as tasks (swe_<instance_id>)")
+    sw = b.add_parser("swe", help="SWE-bench Verified instances as tasks (swe_<instance_id>: fix the issue; "
+                                  "swe_locate_<id>, swe_review_<id>: find the fix, review the fix)")
     swsub = sw.add_subparsers(dest="swe_cmd", required=True)
     for name, helptext, ids_help in (
             ("fetch", "download instances from the dataset into the package", "instance ids"),
             ("validate", "prove instances on this machine (base fails, gold patch passes)",
              "instance ids (default: all fetched)"),
-            ("list", "show fetched instances and their validation", "instance ids (default: all)")):
+            ("list", "show fetched instances and their validation", "instance ids (default: all)"),
+            ("targets", "the reading tasks' ground truth per instance (swe_locate_/swe_review_: the "
+                        "functions the fix changed, the review commit's depth and size)",
+             "instance ids (default: all)")):
         sp = swsub.add_parser(name, help=helptext)
         sp.add_argument("ids", nargs="+" if name == "fetch" else "*", help=ids_help)
         sp.set_defaults(fn=_bench_swe)

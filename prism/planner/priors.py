@@ -278,6 +278,7 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
         known = outcomes(Path(path))
         records = run_records(Path(path))
         base_cost = {(r["task"], r["condition"], r["rep"]): r["cost"] for r in records.values()}
+        conditions = {r["condition"] for r in records.values()}
         for (run_id,) in st._conn().execute("SELECT run_id FROM runs").fetchall():
             if exclude is not None and exclude(run_id):
                 continue
@@ -332,7 +333,7 @@ def calibrate(stores: list[str | Path], exclude: Callable[[str], bool] | None = 
                     fails[key].append(known[run_id])
             rec = records.get(run_id)
             if rec and rewritten:
-                paired = base_cost.get((rec["task"], baseline_of(rec["condition"]), rec["rep"]))
+                paired = base_cost.get((rec["task"], baseline_of(rec["condition"], conditions), rec["rep"]))
                 if paired is not None:
                     delta, total = rec["cost"] - paired, sum(rewritten.values())
                     for key, tok in rewritten.items():

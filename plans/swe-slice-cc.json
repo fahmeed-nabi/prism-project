@@ -1,0 +1,38 @@
+{
+ "note": "SWE-bench Verified, the full validated slice (28 instances, 2026-10-31): Planner v5 against a same-time baseline and the idle control (C11_planner_idle: the Planner prices and logs every output but never applies a module), 3 reps, so the cost of Prism's presence and the cost of its decisions are measured apart (F43: on the pilot's ten instances, cells with no decision still differed from the baseline). 28 x 3 x 3 = 252 runs, about $100-130; split over sessions with --resume. Run with a short --out.",
+ "model": "claude-sonnet-4-6",
+ "reps": 3,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "swe_mwaskom__seaborn-3187", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pallets__flask-5014", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_psf__requests-5414", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_psf__requests-6028", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pylint-dev__pylint-4970", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pylint-dev__pylint-6386", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pylint-dev__pylint-6903", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pylint-dev__pylint-7080", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pylint-dev__pylint-7277", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pylint-dev__pylint-8898", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-10051", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-10081", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-10356", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-5262", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-6202", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-7205", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-7236", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-7324", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-7432", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-7521", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_pytest-dev__pytest-8399", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-10614", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-11445", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-8475", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-8721", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-9258", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-9591", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]},
+  {"task": "swe_sphinx-doc__sphinx-9698", "conditions": ["C0_recheck7", "C11_planner_v5", "C11_planner_idle"]}
+ ]
+}

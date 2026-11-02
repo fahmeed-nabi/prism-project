@@ -94,7 +94,12 @@ class Reference:
         return []
 
     def env(self) -> dict[str, str]:
+        """Extra environment for the harness; a ``PATH`` value is prepended (``merge_env``)."""
         return {}
+
+    def mcp_servers(self) -> list[dict[str, Any]]:
+        """MCP servers to attach next to the task's ({name, command, args})."""
+        return []
 
     def report(self) -> dict[str, Any]:
         """The tool's own account of what it saved during the run."""
@@ -102,6 +107,16 @@ class Reference:
 
     def stop(self) -> None:
         pass
+
+
+def merge_env(base: dict[str, str], extra: dict[str, str]) -> dict[str, str]:
+    """``base`` updated with ``extra``, except that ``extra``'s PATH is prepended to the PATH
+    the harness would otherwise get (``base``'s, else the process's): a tool's executable must
+    be on the agent's PATH without displacing a task's environment (the SWE-bench venvs)."""
+    out = {**base, **{k: v for k, v in extra.items() if k != "PATH"}}
+    if extra.get("PATH"):
+        out["PATH"] = extra["PATH"] + os.pathsep + base.get("PATH", os.environ.get("PATH", ""))
+    return out
 
 
 class Headroom(Reference):
@@ -190,6 +205,11 @@ class RTK(Reference):
         return {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
                                                               "command": f'"{self.exe}" hook claude'}]}]}
 
+    def env(self) -> dict[str, str]:
+        # the hook rewrites commands to ``rtk <cmd>``: the agent's shell must find rtk. (The
+        # first batch ran from a shell without it on PATH, and every rewritten command failed.)
+        return {"PATH": str(Path(self.exe).parent)}
+
     def claude_args(self) -> list[str]:
         return ["--append-system-prompt-file", str(self.awareness)] if self.awareness.is_file() else []
 
@@ -209,7 +229,16 @@ class ContextMode(Reference):
                                "git clone https://github.com/mksglu/context-mode.git there")
 
     def claude_args(self) -> list[str]:
-        return ["--plugin-dir", str(self.plugin)]
+        return ["--plugin-dir", str(self.plugin)]  # its hooks, skill and routing instructions
+
+    def mcp_servers(self) -> list[dict[str, Any]]:
+        # The bench runs Claude Code with --strict-mcp-config (only the servers it names), which
+        # also keeps a plugin's MCP server out, so the plugin's server is named explicitly, as
+        # its plugin.json declares it, under the name Claude Code gives a plugin's server, so
+        # the tools carry the names the plugin's own hooks and routing text use
+        # (mcp__plugin_context-mode_context-mode__ctx_*).
+        return [{"name": "plugin_context-mode_context-mode", "command": "node",
+                 "args": [str(self.plugin / "start.mjs")]}]
 
     def env(self) -> dict[str, str]:
         # the plugin's MCP server and hooks keep sessions, content and stats under this root

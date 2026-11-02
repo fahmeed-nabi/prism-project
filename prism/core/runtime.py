@@ -131,7 +131,8 @@ class Runtime:
                                  relative_expand=pcfg.get("relative_expand", False),
                                  measured_turn=pcfg.get("measured_turn", False),
                                  outcome_priors=pcfg.get("outcome_priors", False),
-                                 min_outcome_runs=pcfg.get("min_outcome_runs", 3))
+                                 min_outcome_runs=pcfg.get("min_outcome_runs", 3),
+                                 idle=pcfg.get("idle", False))
         return rt
 
     def report_unavailable(self) -> None:
