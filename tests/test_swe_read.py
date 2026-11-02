@@ -70,13 +70,25 @@ def instance(tmp_path, monkeypatch):
 def test_ground_truth_from_the_patch():
     both = PATCH + TEST_PATCH  # a patch that carries its tests: the test file is not a place to name
     assert source_files(both) == ["pkg/calc.py"]
-    assert touched_lines(both) == {"pkg/calc.py": [7], "tests/test_calc.py": [2]}
+    assert touched_lines(both) == {"pkg/calc.py": {"new": [7], "old": []}, "tests/test_calc.py": {"new": [2], "old": []}}
     assert subpatch(both, ["pkg/calc.py"]) == PATCH
     assert enclosing(FIXED, [7]) == {"Calc.add"} and enclosing(FIXED, [9]) == {"Calc.neg"}  # decorator line
     assert enclosing(FIXED, [2, 15]) == {"", "helper"} and enclosing("def (:", [1]) == {""}
-    # a hunk that only deletes names the line before the cut
-    deletion = "diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -2,3 +2,2 @@\n a\n-b\n c\n"
-    assert touched_lines(deletion) == {"m.py": [2]}
+    assert enclosing(FIXED, [8]) == {""}  # a class-body line outside any method is not a function
+    # the blank separator a patch adds after a new method is not a change; a hunk that only
+    # deletes is located in the old file (what was cut exists only there)
+    added = ("diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -2,2 +2,5 @@\n a\n+    def f():\n"
+             "+        return 1\n+\n b\n")
+    assert touched_lines(added) == {"m.py": {"new": [3, 4], "old": []}}
+    deletion = "diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -2,4 +2,2 @@\n a\n-b\n-\n c\n"
+    assert touched_lines(deletion) == {"m.py": {"new": [], "old": [3]}}
+
+
+def test_removed_function_is_named_from_the_old_file(tmp_path, instance, monkeypatch):
+    gone = ("diff --git a/pkg/calc.py b/pkg/calc.py\n--- a/pkg/calc.py\n+++ b/pkg/calc.py\n"
+            "@@ -11,5 +11,3 @@ class Calc:\n         return -a\n \n \n-def helper(x):\n-    return x\n")
+    instance.patch = gone
+    assert swe_read.targets(instance) == {"pkg/calc.py": {"helper"}}
 
 
 def test_targets_and_tasks_of_an_instance(instance):
@@ -131,12 +143,20 @@ def test_locate_task_reuses_the_fix_tasks_checkout(tmp_path, instance):
 
 
 def test_answers_are_parsed_leniently_and_graded_as_sets():
-    assert parse_answer("`src\\pkg\\mod.py:Parser.parse`\n- ./other.py\nsrc/x.py:12\n\nthe fix is in a.py") == {
-        ("src/pkg/mod.py", "parse"), ("other.py", ""), ("src/x.py", "")}
+    assert parse_answer("`src\\pkg\\mod.py:Parser.parse`\n- ./other.py\nsrc/x.py:12\n\nthe fix is in a.py\n"
+                        "1. src/y.py:f.\n") == {
+        ("src/pkg/mod.py", "Parser.parse"), ("other.py", ""), ("src/x.py", ""), ("src/y.py", "f")}
     gold = {"src/pkg/mod.py": {"Parser.parse"}, "src/pkg/util.py": {""}}
-    assert grade_review("src/pkg/mod.py:parse\nsrc/pkg/util.py", gold).success
+    assert grade_review("src/pkg/mod.py:parse\nsrc/pkg/util.py", gold).success  # an unambiguous leaf
     assert grade_review("src/pkg/mod.py:Parser.parse\nsrc/pkg/util.py", gold).success
     worse = grade_review("src/pkg/mod.py:parse", gold)
     assert not worse.success and worse.extra["missed"] == ["src/pkg/util.py"]
+    assert not grade_review("src/pkg/mod.py:Other.parse\nsrc/pkg/util.py", gold).success
     assert grade_locate("src/pkg/mod.py\nsrc/pkg/util.py:helper", gold).success  # files decide
     assert grade_locate("src/pkg/mod.py", gold).extra["missed"] == ["src/pkg/util.py"]
+    # two changed methods with one leaf name: the leaf alone is ambiguous, both qualified pass
+    two = {"src/log.py": {"Handler.clear", "Fixture.clear"}}
+    assert not grade_review("src/log.py:clear", two).success
+    assert not grade_review("src/log.py:Fixture.clear", two).success
+    assert grade_review("src/log.py:Fixture.clear\nsrc/log.py:Handler.clear", two).success
+    assert grade_locate("src/log.py:Fixture.clear", two).extra["functions_hit"] == 1

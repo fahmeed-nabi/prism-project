@@ -57,7 +57,11 @@ def _attach_decisions(rows: list[dict[str, Any]], db: Path) -> None:
     by_run: dict[str, Counter] = defaultdict(Counter)
     for run_id, data in Store(db)._conn().execute(
             "SELECT run_id, data FROM events WHERE kind='plan'").fetchall():
-        by_run[run_id][json.loads(data).get("chosen") or "leave"] += 1
+        d = json.loads(data)
+        if d.get("idle"):  # the idle control: what it would have applied, never applied
+            by_run[run_id][f"would {d.get('would') or 'leave'}"] += 1
+        else:
+            by_run[run_id][d.get("chosen") or "leave"] += 1
     for r in rows:
         r["decisions"] = dict(by_run.get(r.get("run_id", ""), {}))
 

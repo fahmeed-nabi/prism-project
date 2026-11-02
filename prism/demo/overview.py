@@ -58,7 +58,7 @@ def benchmark(results: str | Path | list[str | Path], planner: str = "C7_planner
             # the matrix's baseline where the batch has one (the chart's reference, as for the
             # stack and the single modules), else the batch's own same-time baseline
             conds = {r["condition"] for r in recs}
-            base = "C0_baseline" if "C0_baseline" in conds else baseline_of(planner)
+            base = "C0_baseline" if "C0_baseline" in conds else baseline_of(planner, conds)
             rows = summarize(recs, baseline=base)
             plan.update({r["task"]: r for r in rows if r["condition"] == planner})
     seen = IN_SAMPLE.get(planner)

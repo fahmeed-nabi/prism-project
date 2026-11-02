@@ -234,9 +234,11 @@ class ContextMode(Reference):
     def mcp_servers(self) -> list[dict[str, Any]]:
         # The bench runs Claude Code with --strict-mcp-config (only the servers it names), which
         # also keeps a plugin's MCP server out, so the plugin's server is named explicitly, as
-        # its plugin.json declares it. Its tools are then mcp__context-mode__ctx_* instead of
-        # the plugin-prefixed names; the plugin's hooks match either (``mcp__``).
-        return [{"name": "context-mode", "command": "node", "args": [str(self.plugin / "start.mjs")]}]
+        # its plugin.json declares it, under the name Claude Code gives a plugin's server, so
+        # the tools carry the names the plugin's own hooks and routing text use
+        # (mcp__plugin_context-mode_context-mode__ctx_*).
+        return [{"name": "plugin_context-mode_context-mode", "command": "node",
+                 "args": [str(self.plugin / "start.mjs")]}]
 
     def env(self) -> dict[str, str]:
         # the plugin's MCP server and hooks keep sessions, content and stats under this root

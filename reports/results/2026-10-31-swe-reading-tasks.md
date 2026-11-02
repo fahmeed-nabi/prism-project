@@ -11,7 +11,7 @@ The SWE-bench pilot (F43) found that a real bug fix reads little: a few files of
 | `swe_locate_<id>` | `repo_qa` | the fix task's checkout and environment (the repository at the base commit, the instance's virtualenv on PATH) | the issue text; "do not fix it: write the source files that must change, as `path:function`" | the set of files equals the source files the maintainers' patch touches (tests, docs and changelogs excluded); the functions named are scored for the report |
 | `swe_review_<id>` | `diff` | two commits: `HEAD~1` is the tree *n* upstream commits before the base commit, `HEAD` squashes those *n* real commits plus the maintainers' fix into one catch-up commit; no environment | the issue text; "one change in HEAD fixes it: which function did the fix change?" | the set of `path:function` pairs equals the functions the patch changed |
 
-The review depth *n* is the smallest of 5, 10, 20, 35, 50, 80 whose diff reaches 3,000 changed lines (the synthetic `diff_review` is ~3,500), so the fix hides in a real diff of that size; sphinx's history is dense enough that the diffs run to 7–27K lines. The ground truth per function is the innermost `def` around each line the patch changes (`Class.method` for methods, nested functions by their leaf name, the path alone for a change outside any function; a module-level change such as an added import counts only in a file with no function-level change). Answers are parsed leniently (backslashes, backticks, `Class.method` or `method`) and graded as sets. `prism bench swe targets` prints the ground truth and the review diff of every instance.
+The review depth *n* is the smallest of 5, 10, 20, 35, 50, 80 whose diff reaches 3,000 changed lines (the synthetic `diff_review` is ~3,500), so the fix hides in a real diff of that size; sphinx's history is dense enough that the diffs run to 7–27K lines. The ground truth per function is the innermost `def` around each non-blank line the patch adds (`Class.method` for methods, nested functions by their dotted name, the path alone for a change outside any function; a module-level change such as an added import counts only in a file with no function-level change; a hunk that only deletes is located in the old file, so a removed function is named). Answers are parsed leniently (backslashes, backticks, list markers) and graded as sets of `path:function`; a function given by its leaf name (`clear` for `LogCaptureHandler.clear`) matches when exactly one changed function in that file has that leaf. `prism bench swe targets` prints the ground truth and the review diff of every instance.
 
 Both workspaces are built from the mirrors and the single-commit checkouts of the fix task source; the review tree is extracted with the repository's own line ends and the patch applied from a file (git for Windows is set to `core.autocrlf=true` on this machine, and a patch piped through a text-mode stdin reaches git with CRLF, which the LF files then no longer match). Paired runs get byte-identical workspaces (`state_digest`), and nothing in the tree names the instance or the fix.
 
@@ -23,15 +23,15 @@ Both workspaces are built from the mirrors and the single-commit checkouts of th
 | `psf__requests-5414` | 80 commits, 2,856 lines | `requests/models.py:PreparedRequest.prepare_url` |
 | `psf__requests-6028` | 80 commits, 2,378 lines | `requests/utils.py:prepend_scheme_if_needed` |
 | `pylint-dev__pylint-4970` | 20 commits, 5,922 lines | `pylint/checkers/similar.py:Similar.run` |
-| `pylint-dev__pylint-6386` | 35 commits, 3,132 lines | 6 functions in 4 files |
+| `pylint-dev__pylint-6386` | 35 commits, 3,132 lines | 5 functions in 4 files |
 | `pylint-dev__pylint-6903` | 35 commits, 3,083 lines | `pylint/lint/run.py:_query_cpu` |
 | `pylint-dev__pylint-7080` | 80 commits, 2,444 lines | `pylint/lint/expand_modules.py:_is_ignored_file` |
 | `pylint-dev__pylint-7277` | 80 commits, 3,733 lines | `pylint/__init__.py:modify_sys_path` |
 | `pylint-dev__pylint-8898` | 80 commits, 2,872 lines | `argument.py:_regexp_csv_transfomer`, `utils/__init__.py`, `utils.py:_check_regexp_csv` |
-| `pytest-dev__pytest-10051` | 35 commits, 3,611 lines | `logging.py:LogCaptureFixture.clear`, `LogCaptureHandler`, `LogCaptureHandler.clear` |
+| `pytest-dev__pytest-10051` | 35 commits, 3,611 lines | `logging.py:LogCaptureFixture.clear`, `logging.py:LogCaptureHandler.clear` |
 | `pytest-dev__pytest-10081` | 50 commits, 4,040 lines | `src/_pytest/unittest.py:TestCaseFunction.runtest` |
 | `pytest-dev__pytest-10356` | 80 commits, 3,213 lines | `structures.py:get_unpacked_marks`, `structures.py:store_mark` |
-| `pytest-dev__pytest-5262` | 20 commits, 3,053 lines | `capture.py:EncodedFile`, `capture.py:EncodedFile.mode` |
+| `pytest-dev__pytest-5262` | 20 commits, 3,053 lines | `src/_pytest/capture.py:EncodedFile.mode` |
 | `pytest-dev__pytest-6202` | 80 commits, 2,952 lines | `src/_pytest/python.py:PyobjMixin.getmodpath` |
 | `pytest-dev__pytest-7205` | 80 commits, 3,466 lines | `src/_pytest/setuponly.py:_show_fixture_action` |
 | `pytest-dev__pytest-7236` | 50 commits, 3,962 lines | 4 functions in `src/_pytest/unittest.py` |
@@ -48,7 +48,7 @@ Both workspaces are built from the mirrors and the single-commit checkouts of th
 | `sphinx-doc__sphinx-9698` | 35 commits, 6,886 lines | `sphinx/domains/python.py:PyMethod.get_index_text` |
 | `mwaskom__seaborn-3187` | 35 commits, 3,008 lines | `scales.py:ContinuousBase._setup`, `utils.py:locator_to_legend_entries` |
 
-Twenty instances have a single function to name; the review task is exact-set, so the batch takes those (plus `sphinx-9258` for the largest diff).
+Twenty instances have a single function to name; the review task is exact-set, so the batch takes those (plus `sphinx-9258` for the largest diff). An independent review of the ground-truth code (Oct 31) found three defects before any batch ran, all fixed: a blank separator line a patch adds after a new method had made the bare class name a required answer (`pytest-10051`, `pytest-5262`), two methods sharing a leaf name in one file collapsed into one target (`pytest-10051`'s two `clear`s), and a hunk that only deletes credited the function before the cut instead of the removed one (no fetched instance, two in the wider pool).
 
 ## Verification
 

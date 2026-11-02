@@ -18,7 +18,8 @@ maintainers' patch as the ground truth:
     must say which function the fix changed, out of thousands of lines of unrelated real
     changes. Success = the set of ``path:function`` pairs equals the functions the maintainers'
     patch changed (the innermost ``def`` around each changed line, ``Class.method`` for methods,
-    the path alone at module level). No environment: a review reads.
+    the path alone for a change outside any function; a function given by its leaf name
+    matches when it is unambiguous in that file). No environment: a review reads.
 
 Both reuse the instance files, mirrors and checkouts of ``swe.py``.
 """
@@ -46,7 +47,7 @@ DEPTHS = (5, 10, 20, 35, 50, 80)  # upstream commits squashed into the review co
 TARGET_LINES = 3000  # changed lines the catch-up diff should reach (diff_review: ~3,500)
 _TEST_PATH = re.compile(r"(^|/)(tests?|testing)/|(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$")
 _DIFF_HEADER = re.compile(r"^diff --git a/(\S+) b/(\S+)$")
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+_HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 # --- ground truth from the maintainers' patch -------------------------------------------------
@@ -68,56 +69,70 @@ def subpatch(patch: str, files: list[str]) -> str:
     return "".join(out)
 
 
-def touched_lines(patch: str) -> dict[str, list[int]]:
-    """Per file, the new-file line numbers a patch changes: its added lines, or for a hunk that
-    only deletes, the line before the deletion (the end of what was cut)."""
-    out: dict[str, list[int]] = {}
-    path, new_ln, in_hunk, added, deletion_at = "", 0, False, False, 0
+def touched_lines(patch: str) -> dict[str, dict[str, list[int]]]:
+    """Per file, the lines a patch changes, blank lines left out (the separator git adds after
+    a new method is not a change): ``new`` holds new-file numbers of added lines; ``old`` holds
+    old-file numbers of the removed lines of hunks that only delete (what was cut exists only
+    in the old file)."""
+    out: dict[str, dict[str, list[int]]] = {}
+    path, in_hunk = "", False
+    new_ln = old_ln = 0
+    plus: list[int] = []
+    minus: list[int] = []
 
     def close_hunk() -> None:
-        if path and in_hunk and not added and deletion_at:
-            out[path].append(deletion_at)
+        if path and in_hunk:
+            if plus:
+                out[path]["new"].extend(plus)
+            elif minus:
+                out[path]["old"].extend(minus)
 
     for line in patch.splitlines():
         m = _DIFF_HEADER.match(line)
         if m:
             close_hunk()
             path, in_hunk = m.group(2), False
-            out.setdefault(path, [])
+            out.setdefault(path, {"new": [], "old": []})
             continue
         m = _HUNK.match(line)
         if m and path:
             close_hunk()
-            new_ln, in_hunk, added, deletion_at = int(m.group(1)), True, False, 0
+            old_ln, new_ln, in_hunk = int(m.group(1)), int(m.group(2)), True
+            plus, minus = [], []
             continue
         if not in_hunk:
             continue
         if line.startswith("+"):
-            out[path].append(new_ln)
-            new_ln, added = new_ln + 1, True
+            if line[1:].strip():
+                plus.append(new_ln)
+            new_ln += 1
         elif line.startswith("-"):
-            deletion_at = deletion_at or max(new_ln - 1, 1)
+            if line[1:].strip():
+                minus.append(old_ln)
+            old_ln += 1
         elif not line.startswith("\\"):  # context ("\ No newline at end of file" is neither)
             new_ln += 1
+            old_ln += 1
     close_hunk()
     return out
 
 
 def enclosing(source: str, lines: list[int]) -> set[str]:
-    """The innermost function (``Class.method`` for methods) around each line; a class body
-    outside any method gives the class; module level gives ``""``."""
+    """The innermost function around each line (``Class.method`` for methods, nested functions
+    by their full dotted name); a line outside any function, class body included, gives ``""``."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
-        return {""}
+        return {""} if lines else set()
     spans: list[tuple[int, int, str]] = []
 
     def walk(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 name = f"{prefix}{child.name}"
-                start = min([child.lineno, *(d.lineno for d in child.decorator_list)])
-                spans.append((start, child.end_lineno or start, name))
+                if not isinstance(child, ast.ClassDef):
+                    start = min([child.lineno, *(d.lineno for d in child.decorator_list)])
+                    spans.append((start, child.end_lineno or start, name))
                 walk(child, name + ".")
             else:
                 walk(child, prefix)
@@ -130,24 +145,30 @@ def enclosing(source: str, lines: list[int]) -> set[str]:
     return out
 
 
-def patched_sources(inst: Instance, cache: Path | None = None) -> dict[str, str]:
-    """The source files of the maintainers' patch, with the patch applied: taken from the
-    mirror at the base commit into a scratch directory (``git apply`` needs files, not a repo)."""
+def patched_sources(inst: Instance, cache: Path | None = None) -> dict[str, tuple[str | None, str]]:
+    """The source files of the maintainers' patch as (before, after): taken from the mirror at
+    the base commit into a scratch directory and patched there (``git apply`` needs files, not
+    a repo). ``before`` is None for a file the patch adds."""
     files = source_files(inst.patch)
     if not files:
         return {}
     m = mirror(inst.repo, cache)
+    if not has_commit(m, inst.base_commit):
+        _git("remote", "update", "--prune", cwd=m, timeout=3600)
     tmp_root = (cache or cache_dir()) / "tmp"
     tmp_root.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="patch-", dir=str(tmp_root)))
     try:
+        before: dict[str, str | None] = {}
         for f in files:
             p = _git("show", f"{inst.base_commit}:{f}", cwd=m, check=False)
-            if p.returncode == 0:  # a file the patch adds has no base version
+            before[f] = p.stdout if p.returncode == 0 else None
+            if before[f] is not None:
                 (scratch / f).parent.mkdir(parents=True, exist_ok=True)
                 (scratch / f).write_text(p.stdout, encoding="utf-8", newline="\n")
         apply_patch(subpatch(inst.patch, files), scratch, inst.instance_id)
-        return {f: (scratch / f).read_text(encoding="utf-8") for f in files if (scratch / f).is_file()}
+        return {f: (before[f], (scratch / f).read_text(encoding="utf-8")) for f in files
+                if (scratch / f).is_file()}
     finally:
         rmtree(scratch)
 
@@ -171,9 +192,12 @@ def targets(inst: Instance, cache: Path | None = None) -> dict[str, set[str]]:
     function's change, not a second place to name."""
     lines = touched_lines(inst.patch)
     out = {}
-    for f, src in patched_sources(inst, cache).items():
-        fns = enclosing(src, lines.get(f, []))
-        out[f] = fns - {""} if fns - {""} else fns
+    for f, (before, after) in patched_sources(inst, cache).items():
+        touched = lines.get(f, {"new": [], "old": []})
+        fns = enclosing(after, touched["new"])
+        if touched["old"] and before is not None:  # a removed function is named in the old file
+            fns |= enclosing(before, touched["old"])
+        out[f] = fns - {""} if fns - {""} else fns or {""}
     return out
 
 
@@ -190,50 +214,66 @@ def cached_targets(inst: Instance, cache: Path | None = None) -> dict[str, set[s
 # --- answers ----------------------------------------------------------------------------------
 
 _FUNC = re.compile(r"^[A-Za-z_][\w.]*$")
+_LIST_MARK = re.compile(r"^(?:[-*•]|\d+[.)])\s+")
 
 
 def parse_answer(text: str) -> set[tuple[str, str]]:
-    """``path[:function]`` lines -> {(path, function leaf)}; ``""`` = no function given."""
+    """``path[:function]`` lines -> {(path, function as written)}; ``""`` = no function given."""
     out = set()
     for raw in text.splitlines():
-        line = raw.strip().strip("`*-• ").replace("\\", "/").strip()
+        line = _LIST_MARK.sub("", raw.strip()).strip("` ").replace("\\", "/").strip()
         if not line:
             continue
         path, func = line, ""
         if ":" in line:
             head, tail = line.rsplit(":", 1)
-            tail = tail.strip().strip("`()")
+            tail = tail.strip().strip("`()").rstrip(".")
             if _FUNC.match(tail):
                 path, func = head.strip(), tail
             elif tail.isdigit():  # path:line
                 path = head.strip()
         path = path.strip().strip("`").removeprefix("./")
         if path and " " not in path:
-            out.add((path, func.split(".")[-1] if func else ""))
+            out.add((path, func))
     return out
 
 
-def leaf_targets(gold: dict[str, set[str]]) -> set[tuple[str, str]]:
-    return {(f, fn.split(".")[-1] if fn else "") for f, fns in gold.items() for fn in fns}
+def resolve(got: set[tuple[str, str]], gold: dict[str, set[str]]) -> set[tuple[str, str]]:
+    """The answer's pairs in the ground truth's names: a function given by its leaf name
+    (``clear`` for ``LogCaptureHandler.clear``) matches when exactly one changed function in
+    that file has that leaf; anything else stays as written and counts as extra."""
+    out = set()
+    for path, fn in got:
+        quals = gold.get(path, set())
+        if fn in quals:
+            out.add((path, fn))
+            continue
+        cands = {q for q in quals if q and fn and "." not in fn and q.split(".")[-1] == fn}
+        out.add((path, next(iter(cands)) if len(cands) == 1 else fn))
+    return out
 
 
-def _fmt(pairs: set[tuple[str, str]]) -> list[str]:
-    return sorted(f"{p}:{fn}" if fn else p for p, fn in pairs)
+def pairs(gold: dict[str, set[str]]) -> set[tuple[str, str]]:
+    return {(f, fn) for f, fns in gold.items() for fn in fns}
+
+
+def _fmt(pairs_: set[tuple[str, str]]) -> list[str]:
+    return sorted(f"{p}:{fn}" if fn else p for p, fn in pairs_)
 
 
 def grade_locate(answer: str, gold: dict[str, set[str]]) -> Check:
-    got = parse_answer(answer)
+    got = resolve(parse_answer(answer), gold)
     files, want = {p for p, _ in got}, set(gold)
-    leaves = leaf_targets(gold)
-    hit = len({t for t in leaves if t in got})
+    targets_ = pairs(gold)
+    hit = len(targets_ & got)
     ok = files == want
-    return Check(ok, f"files={sorted(files)} expected={sorted(want)} functions={hit}/{len(leaves)}",
+    return Check(ok, f"files={sorted(files)} expected={sorted(want)} functions={hit}/{len(targets_)}",
                  {"files_ok": ok, "missed": sorted(want - files), "extra": sorted(files - want),
-                  "functions_hit": hit, "functions": len(leaves)})
+                  "functions_hit": hit, "functions": len(targets_)})
 
 
 def grade_review(answer: str, gold: dict[str, set[str]]) -> Check:
-    got, want = parse_answer(answer), leaf_targets(gold)
+    got, want = resolve(parse_answer(answer), gold), pairs(gold)
     ok = got == want
     return Check(ok, f"answer={_fmt(got)} expected={_fmt(want)}",
                  {"missed": _fmt(want - got), "extra": _fmt(got - want)})
@@ -255,6 +295,8 @@ def review_depth(inst: Instance, cache: Path | None = None) -> tuple[int, int]:
     """(commits squashed, changed lines): the first depth whose diff reaches TARGET_LINES, else
     the deepest the history allows."""
     m = mirror(inst.repo, cache)
+    if not has_commit(m, inst.base_commit):
+        _git("remote", "update", "--prune", cwd=m, timeout=3600)
     found: tuple[int, int] | None = None
     for n in DEPTHS:
         if _git("rev-parse", "--verify", "-q", f"{inst.base_commit}~{n}", cwd=m, check=False).returncode:
@@ -280,10 +322,8 @@ def _tree(m: Path, commit: str, dest: Path) -> None:
 def review_checkout(inst: Instance, dest: Path, cache: Path | None = None) -> tuple[int, int]:
     """Two commits: the tree ``depth`` commits before the base commit, then the base tree with
     the maintainers' fix applied, as one catch-up commit. Returns (depth, changed lines)."""
-    depth, lines = review_depth(inst, cache)
+    depth, lines = review_depth(inst, cache)  # refreshes the mirror when the base is missing
     m = mirror(inst.repo, cache)
-    if not has_commit(m, inst.base_commit):
-        _git("remote", "update", "--prune", cwd=m, timeout=3600)
     dest.mkdir(parents=True, exist_ok=True)
     _tree(m, f"{inst.base_commit}~{depth}", dest)
     _git("init", "--quiet", "-b", "main", cwd=dest)
@@ -389,7 +429,7 @@ class SWEReview(Task):
 
     def dry_run_steps(self, work: Path) -> list[dict[str, Any]]:
         gold = cached_targets(self.instance, self._cache)
-        answer = "\n".join(_fmt(leaf_targets(gold)))
+        answer = "\n".join(_fmt(pairs(gold)))
         return [
             {"tool_use": {"name": "Bash", "input": {"command": "git show HEAD --stat",
                                                     "description": "what the catch-up commit touches"}}},
@@ -424,6 +464,5 @@ def describe(inst: Instance, cache: Path | None = None) -> dict[str, Any]:
     """The ground truth and the review diff of an instance, for ``prism bench swe targets``."""
     gold = targets(inst, cache)
     depth, lines = review_depth(inst, cache)
-    return {"instance_id": inst.instance_id, "files": sorted(gold), "functions": _fmt(leaf_targets(gold)),
-            "qualnames": sorted(f"{f}:{fn}" if fn else f for f, fns in gold.items() for fn in fns),
+    return {"instance_id": inst.instance_id, "files": sorted(gold), "qualnames": _fmt(pairs(gold)),
             "depth": depth, "lines": lines}

@@ -211,6 +211,17 @@ def test_idle_planner_prices_and_logs_but_never_applies(session, make_session, s
     assert CONDITIONS["C11_planner_idle"] == CONDITIONS["C11_planner_v5"]
     assert PLANNER["C11_planner_idle"] == {**PLANNER["C11_planner_v5"], "idle": True}
     assert baseline_of("C11_planner_idle") == "C0_recheck7"
+    # a batch without the mapped baseline pairs with its own recheck (C11 on the SWE-bench slice)
+    assert baseline_of("C11_planner_v5") == "C0_recheck5"
+    assert baseline_of("C11_planner_v5", {"C0_recheck7", "C11_planner_v5", "C11_planner_idle"}) == "C0_recheck7"
+    assert baseline_of("C11_planner_v5", {"C0_recheck5", "C0_recheck7"}) == "C0_recheck5"
+    assert baseline_of("C11_planner_v5", {"C0_baseline", "C11_planner_v5"}) == "C0_baseline"
+    # replay and the report read the idle control's would-be choice
+    from prism.planner.replay import Decision
+
+    d = Decision("r", "t", {"chosen": "leave", "idle": True, "would": "m3_delegate"}, None, False)
+    assert d.chosen == "m3_delegate"
+    assert Decision("r", "t", {"chosen": "leave", "would": "m3_delegate"}, None, False).chosen == "leave"
     s = make_session(modules=config_for("C11_planner_idle")["modules"], run_id="idle")
     s.config.planner = config_for("C11_planner_idle")["planner"]
     assert Runtime.build(s, ALL, layer="tool").planner.idle is True

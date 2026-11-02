@@ -69,10 +69,11 @@ def test_context_mode_keeps_its_state_in_the_run_dir_and_reports_its_stats(tmp_p
     assert r.claude_args() == ["--plugin-dir", str(tmp_path / "ref" / "context-mode")]
     assert r.env()["CONTEXT_MODE_DIR"] == str(tmp_path / "run" / "context-mode")
     # --strict-mcp-config keeps the plugin's own server out: it is attached by name
-    (srv,) = r.mcp_servers()
-    assert srv["name"] == "context-mode" and srv["args"] == [str(tmp_path / "ref" / "context-mode" / "start.mjs")]
+    (srv,) = r.mcp_servers()  # under the name a plugin's server gets, so its tool names match its hooks
+    assert srv["name"] == "plugin_context-mode_context-mode"
+    assert srv["args"] == [str(tmp_path / "ref" / "context-mode" / "start.mjs")]
     cmd = launch.command("p", "m", {}, servers=r.mcp_servers(), extra_args=r.claude_args())
-    assert "context-mode" in json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
+    assert "plugin_context-mode_context-mode" in json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
     sessions = tmp_path / "run" / "context-mode" / "sessions"
     sessions.mkdir(parents=True)
     (sessions / "stats-abc.json").write_text(json.dumps({"total_calls": 3, "kept_out": 40_000,

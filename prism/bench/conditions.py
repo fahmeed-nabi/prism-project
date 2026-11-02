@@ -116,8 +116,17 @@ BASELINE_OF: dict[str, str] = {
 }
 
 
-def baseline_of(condition: str) -> str:
-    return BASELINE_OF.get(condition, "C0_baseline")
+def baseline_of(condition: str, available: set[str] | None = None) -> str:
+    """The condition's same-time baseline. With ``available`` (the conditions a batch holds),
+    a mapped baseline the batch does not have falls back to the batch's own recheck (the
+    highest-numbered ``C0_recheck*`` present), so a condition run again next to a later
+    recheck (C11 on the SWE-bench slice, next to C0_recheck7) still pairs."""
+    base = BASELINE_OF.get(condition, "C0_baseline")
+    if available is None or base in available:
+        return base
+    rechecks = sorted((c for c in available if c.startswith("C0_recheck")),
+                      key=lambda c: int(c.removeprefix("C0_recheck") or 1))
+    return rechecks[-1] if rechecks else "C0_baseline"
 
 
 def config_for(condition: str) -> dict[str, Any]:
