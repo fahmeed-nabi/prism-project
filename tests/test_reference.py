@@ -27,7 +27,7 @@ def test_settings_merge_a_tools_hooks_after_prisms():
     assert [e["matcher"] for e in s["hooks"]["PreToolUse"]] == ["*", "Bash"]  # Prism's first
     assert s["hooks"]["SessionStart"] == extra["SessionStart"]
     assert launch.settings(hooks=False, extra_hooks=extra)["hooks"] == extra
-    cmd = launch.command("p", "m", {}, extra_hooks=extra, extra_args=["--plugin-dir", "/x"])
+    cmd = launch.command("m", {}, extra_hooks=extra, extra_args=["--plugin-dir", "/x"])
     assert cmd[-2:] == ["--plugin-dir", "/x"]
     assert "rtk hook claude" in cmd[cmd.index("--settings") + 1]
 
@@ -72,7 +72,7 @@ def test_context_mode_keeps_its_state_in_the_run_dir_and_reports_its_stats(tmp_p
     (srv,) = r.mcp_servers()  # under the name a plugin's server gets, so its tool names match its hooks
     assert srv["name"] == "plugin_context-mode_context-mode"
     assert srv["args"] == [str(tmp_path / "ref" / "context-mode" / "start.mjs")]
-    cmd = launch.command("p", "m", {}, servers=r.mcp_servers(), extra_args=r.claude_args())
+    cmd = launch.command("m", {}, servers=r.mcp_servers(), extra_args=r.claude_args())
     assert "plugin_context-mode_context-mode" in json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
     sessions = tmp_path / "run" / "context-mode" / "sessions"
     sessions.mkdir(parents=True)

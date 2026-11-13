@@ -2,6 +2,7 @@ import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -225,10 +226,10 @@ def test_e2e_claude_code_hook_gateway_mcp(tmp_path, store):
     store.register_run("e2e", config=json.loads(cfg.read_text()))
     env = launch.environment(f"http://127.0.0.1:{gs.server_port}", "e2e", store.path,
                              str(cfg), api_key="sk-test")
-    cmd = launch.command("find the root cause in app.log", "claude-sonnet-4-5", env)
+    cmd = launch.command("claude-sonnet-4-5", env)
     try:
-        p = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True, timeout=240,
-                           check=False)
+        p = subprocess.run(cmd, input="find the root cause in app.log", cwd=work, env=env,
+                           capture_output=True, text=True, timeout=240, check=False)
     finally:
         gs.shutdown()
         ms.shutdown()
@@ -276,8 +277,8 @@ def test_e2e_failing_command_output_is_rewritable_via_wrapper(tmp_path, store):
     env = launch.environment(f"http://127.0.0.1:{gs.server_port}", "wrap", store.path,
                              str(cfg_path), api_key="sk-test")
     try:
-        p = subprocess.run(launch.command("run it", "claude-sonnet-4-5", env), cwd=work, env=env,
-                           capture_output=True, text=True, timeout=240, check=False)
+        p = subprocess.run(launch.command("claude-sonnet-4-5", env), input="run it", cwd=work,
+                           env=env, capture_output=True, text=True, timeout=240, check=False)
     finally:
         gs.shutdown()
         ms.shutdown()
@@ -286,3 +287,18 @@ def test_e2e_failing_command_output_is_rewritable_via_wrapper(tmp_path, store):
     seen = json.dumps(main[1]["messages"][-1])
     assert "[exit code: 3]" in seen and "prism_expand" in seen and "similar lines" in seen
     assert store.events("wrap", "transform")[0]["module"] == "m4_offload"
+
+
+def test_command_keeps_the_prompt_and_long_configs_off_the_command_line(tmp_path):
+    """A SWE-bench issue can be 25K characters and the MCP config carries the task text:
+    Windows caps a command line at 32K, so the prompt goes over stdin and, given a directory,
+    the settings and MCP config go by file."""
+    env = launch.environment("http://127.0.0.1:1", "r1", str(tmp_path / "db"), task="x" * 30_000)
+    inline = launch.command("m", env)
+    assert inline[:2] == ["claude", "-p"] and "x" * 30_000 in inline[inline.index("--mcp-config") + 1]
+    cmd = launch.command("m", env, config_dir=tmp_path)
+    assert sum(map(len, cmd)) < 2_000 and "x" * 100 not in " ".join(cmd)
+    mcp = json.loads(Path(cmd[cmd.index("--mcp-config") + 1]).read_text(encoding="utf-8"))
+    assert mcp["mcpServers"]["prism"]["env"]["PRISM_TASK"] == "x" * 30_000
+    hooks = json.loads(Path(cmd[cmd.index("--settings") + 1]).read_text(encoding="utf-8"))["hooks"]
+    assert set(hooks) == {"PreToolUse", "PostToolUse", "PostToolUseFailure"}

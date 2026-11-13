@@ -155,22 +155,25 @@ class Bench:
             env = cc_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key,
                                         extra=merge_env(extra, ref.env()) if ref else extra)
-            cmd = cc_launch.command(task.prompt, spec.model, env, max_turns=self.max_turns,
+            cmd = cc_launch.command(spec.model, env, max_turns=self.max_turns,
                                     servers=task.mcp_servers() + (ref.mcp_servers() if ref else []),
                                     router=router_enabled(config["modules"]),
                                     extra_hooks=ref.hooks() if ref else None,
-                                    extra_args=ref.claude_args() if ref else None)
+                                    extra_args=ref.claude_args() if ref else None,
+                                    config_dir=run_dir)
+            stdin = task.prompt  # over stdin: a long issue text exceeds the Windows command line
         elif spec.harness == "pi":
             env = pi_launch.environment(base, run_id, self.store.path, str(cfg_path),
                                         task=task.prompt, api_key=key)
             env.update(task_env)
             cmd = pi_launch.command(task.prompt, spec.model)
+            stdin = None
         else:
             raise ValueError(f"unknown harness {spec.harness!r}; known: {HARNESSES}")
         t0 = time.monotonic()
         timed_out = False
         try:
-            p = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True,
+            p = subprocess.run(cmd, cwd=work, env=env, input=stdin, capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=self.timeout_s, check=False)
             stdout, stderr, code = p.stdout, p.stderr, p.returncode
         except subprocess.TimeoutExpired as e:

@@ -69,16 +69,29 @@ def environment(base_url: str, run_id: str, db: str, config_path: str | None = N
     return env
 
 
-def command(prompt: str, model: str, env: dict[str, str], hooks: bool = True,
+def command(model: str, env: dict[str, str], hooks: bool = True,
             mcp: bool = True, max_turns: int | None = None, claude_bin: str = "claude",
             servers: list[dict] | None = None, router: bool = False,
             extra_hooks: dict[str, list[dict]] | None = None,
-            extra_args: list[str] | None = None) -> list[str]:
-    cmd = [claude_bin, "-p", prompt, "--output-format", "json", "--model", model,
+            extra_args: list[str] | None = None, config_dir: Path | None = None) -> list[str]:
+    """The print-mode invocation. The prompt is not on the command line: it goes over stdin
+    (``subprocess.run(cmd, input=prompt)``), because a SWE-bench issue can run to 25K characters
+    and Windows caps a command line at 32K. With ``config_dir`` the settings and MCP config are
+    written there as files and passed by path, for the same reason (the MCP config carries the
+    task text); without it they are inlined as JSON."""
+    cmd = [claude_bin, "-p", "--output-format", "json", "--model", model,
            "--permission-mode", "bypassPermissions", "--setting-sources", "project,local",
-           "--strict-mcp-config", "--settings", json.dumps(settings(hooks=hooks, extra_hooks=extra_hooks))]
+           "--strict-mcp-config"]
+    blobs = {"--settings": settings(hooks=hooks, extra_hooks=extra_hooks)}
     if mcp:
-        cmd += ["--mcp-config", json.dumps(mcp_config(env, servers=servers, router=router))]
+        blobs["--mcp-config"] = mcp_config(env, servers=servers, router=router)
+    for flag, blob in blobs.items():
+        if config_dir is None:
+            cmd += [flag, json.dumps(blob)]
+        else:
+            path = Path(config_dir) / f"claude-{flag.strip('-')}.json"
+            path.write_text(json.dumps(blob, indent=1), encoding="utf-8")
+            cmd += [flag, str(path)]
     if max_turns:
         cmd += ["--max-turns", str(max_turns)]
     cmd += list(extra_args or [])
