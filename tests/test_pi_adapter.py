@@ -114,13 +114,13 @@ def _run_harness(harness, tmp_path, store, cfg):
     base = f"http://127.0.0.1:{gs.server_port}"
     if harness == "claude_code":
         env = cc_launch.environment(base, harness, store.path, str(cfg_path), api_key="sk-test")
-        cmd = cc_launch.command("check app.log", "claude-sonnet-4-5", env)
+        cmd, stdin = cc_launch.command("claude-sonnet-4-5", env), "check app.log"
     else:
         env = pi_launch.environment(base, harness, store.path, str(cfg_path), api_key="sk-test")
-        cmd = pi_launch.command("check app.log", "claude-sonnet-4-5")
+        cmd, stdin = pi_launch.command("check app.log", "claude-sonnet-4-5"), None
     try:
-        p = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=300, check=False)
+        p = subprocess.run(cmd, input=stdin, cwd=work, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300, check=False)
     finally:
         gs.shutdown()
         ms.shutdown()
