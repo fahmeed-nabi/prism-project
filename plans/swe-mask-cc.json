@@ -1,0 +1,12 @@
+{
+ "note": "M2 masking (C2_masking, relevance variant) on the only real instances whose contexts cross the masking trigger: requests-6028 and pylint-7080 reached 100-170K tokens of peak context in the SWE slice (F46), every other instance stayed under 65K. Paired against a same-time baseline, 3 reps: 2 x 2 x 3 = 12 runs, about $30 (these two instances cost $2-4 a run). Closes the open half of RQ3. Run with a short --out.",
+ "model": "claude-sonnet-4-6",
+ "reps": 3,
+ "harnesses": [
+  "claude_code"
+ ],
+ "cells": [
+  {"task": "swe_psf__requests-6028", "conditions": ["C0_recheck7", "C2_masking"]},
+  {"task": "swe_pylint-dev__pylint-7080", "conditions": ["C0_recheck7", "C2_masking"]}
+ ]
+}
