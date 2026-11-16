@@ -1,6 +1,6 @@
 # Reading tasks on SWE-bench repositories: locate the fix, review the fix
 
-**Date:** 2026-10-31. **Status:** built, verified offline and with one live run each; the batch is planned ([plans/swe-reading-cc.json](../../plans/swe-reading-cc.json)) and not yet run.
+**Date:** 2026-10-31. **Status:** built, verified offline and with one live run each; the 120-run batch ran Nov 12–13 ([results](2026-11-13-swe-reading.md), F47).
 
 The SWE-bench pilot (F43) found that a real bug fix reads little: a few files of a few hundred lines, one test run, peak contexts of 33–45K tokens, and in half the cells nothing large enough for the Planner to price. The synthetic matrix's savings came from tasks built to produce large tool outputs (documents, diffs, repository search), and the one clear SWE win was the instance whose baseline read the most. So the question "does Prism's effect survive on real material" needs real tasks whose work *is* reading. Two task families now put that workload on the same repositories, with the maintainers' patch as the ground truth, so no answer is hand-written.
 
