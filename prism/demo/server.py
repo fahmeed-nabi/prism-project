@@ -37,6 +37,11 @@ TITLES = {
     "sla_credit": "Compute a customer's SLA credit from three contract documents",
     "api_changes": "List the public API changes between two release tags",
 }
+# The premise in plain words, shown in place of the agent's prompt (which the runs used verbatim).
+SUMMARIES = {
+    "diff_review": "Here is a 3,500 line code diff. I asked the agent to find the one change that alters "
+                   "how the code behaves.",
+}
 
 
 def label(condition: str) -> str:
@@ -115,7 +120,7 @@ class Demo:
             lanes.append(lane)
         task = TASKS[self.task]()
         return {"mode": self.mode, "task": self.task, "title": TITLES.get(self.task, self.task),
-                "prompt": task.prompt, "model": self.model, "speed": self.speed,
+                "prompt": SUMMARIES.get(self.task, task.prompt), "model": self.model, "speed": self.speed,
                 "started": self.started_at is not None, "elapsed": elapsed, "lanes": lanes,
                 "errors": self.errors}
 

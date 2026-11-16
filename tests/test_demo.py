@@ -129,6 +129,19 @@ def test_server_starts_and_resets_a_replay(tmp_path, store, recorded):
         server.shutdown()
 
 
+def test_export_frames_match_the_snapshot_at_every_moment(store, recorded):
+    from prism.demo.export import export_html, frames
+
+    demo = Demo("doc_qa", ["C7_planner"], store, "replay", [recorded])
+    fr = frames(demo, recorded)
+    assert [t for t, _ in fr] == sorted(t for t, _ in fr) and fr[0][0] < 1
+    for at in (0, 7, 20, 38.15, 49, 60):  # the page shows the last frame at or before its clock
+        shown = [s for t, s in fr if t <= at][-1] if at >= fr[0][0] else fr[0][1]
+        assert shown == snapshot(store, recorded, at), at
+    html = export_html(demo)
+    assert "window.PRISM_STATIC = " in html and html.count("<script>") == 2 and "</script>" in html
+
+
 def test_overview_summarizes_every_task_and_harness(tmp_path):
     from prism.demo.overview import overview
 
