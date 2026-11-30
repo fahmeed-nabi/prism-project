@@ -2,7 +2,8 @@
 
 A lane's snapshot only changes when one of its requests or events comes due (or, for runs
 recorded before ``run_end``, at the runner's wall time), so the page needs one frame per such
-moment. The page plays them back on its own clock, and view 2 gets the overview inline.
+moment. The page plays them back on its own clock (``speed`` times real time), and views 2
+and 3 get the overview inline.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ def export_html(demo: Demo) -> str:
     if demo.mode != "replay":
         raise ValueError("only a replay can be exported")
     state = demo.state()
-    data = {"title": state["title"], "prompt": state["prompt"], "model": demo.model,
+    data = {"title": state["title"], "prompt": state["prompt"], "model": demo.model, "speed": demo.speed,
             "lanes": [{"condition": c, "label": label(c), "frames": frames(demo, rid)}
                       for c, rid in zip(demo.conditions, demo.run_ids)],
             "overview": demo.overview() if demo.results is not None else None}

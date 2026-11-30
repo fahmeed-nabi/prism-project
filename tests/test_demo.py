@@ -180,6 +180,49 @@ def test_overview_summarizes_every_task_and_harness(tmp_path):
     assert o3["runs"] == 21 and not o3["grouped"] and all(t["in_sample"] for t in o3["tasks"])
 
 
+def _row(task, cond, rep, cost, success=True):
+    return {"run_id": f"{task}.{cond}.claude_code.r{rep}.x", "task": task, "harness": "claude_code",
+            "condition": cond, "rep": rep, "success": success, "wall_s": 1, "aborted": None,
+            "harness_reported_cost_usd": None, "metrics": {"cost_usd": cost, "cache_hit_rate": 0.9, "api_calls": 5, "subagents": 0,
+                        "peak_context_tokens": 1, "local_tokens_saved": 0, "transforms": {},
+                        "recovery_debt_tokens": 0, "expands": 0}}
+
+
+def test_real_view_pools_each_workload_against_its_own_baseline(tmp_path):
+    from prism.core.store import Store
+    from prism.demo.overview import overview, pooled, real
+
+    synth, swe = tmp_path / "synth", tmp_path / "swe"
+    for d in (synth, swe):
+        d.mkdir()
+    _results(synth, [_row("doc_qa", c, rep, cost) for rep in range(3)
+                     for c, cost in (("C0_recheck5", 1.0), ("C11_planner_v5", 0.6))])
+    _results(swe, [_row(t, c, rep, cost, success=c != "C0_recheck7" or rep > 0) for rep in range(3)
+                   for t in ("swe_a__b-1", "swe_locate_a__b-1")
+                   for c, cost in (("C0_recheck7", 1.0), ("C11_planner_v5", 1.1))])
+    store = Store(swe / "prism.sqlite")  # two tool outputs on one fix run, one of them large
+    for tokens in (200, 9000):
+        store.log_event("swe_a__b-1.C11_planner_v5.claude_code.r0.x", "tool_result", "", tokens=tokens)
+
+    r = {w["key"]: w for w in real([synth, swe], "C11_planner_v5")["rows"]}
+    assert set(r) == {"synthetic", "fix", "locate"}  # no masking batch, no masking row
+    assert r["synthetic"]["pct"] == pytest.approx(-40.0) and r["synthetic"]["significant"]
+    assert r["synthetic"]["label"].startswith("1 synthetic task")
+    assert r["fix"]["pct"] == pytest.approx(10.0) and r["fix"]["pairs"] == 3
+    assert r["fix"]["success"] == [3, 2] and r["fix"]["large_pct"] == 50.0
+    assert r["locate"]["large_pct"] is None  # no tool outputs recorded for it
+    # a real-repository batch stays out of the synthetic benchmark view
+    assert overview([synth, swe], "C11_planner_v5")["benchmark"]["runs"] == 6
+    assert pooled([(1.0, 1.0)]) is None
+
+
+def test_every_baseline_condition_is_the_unmodified_harness():
+    from prism.demo.server import label
+
+    assert label("C0_baseline") == label("C0_recheck7") == "Claude Code"
+    assert label("C11_planner_v5") == "Claude Code + Prism"
+
+
 def test_hook_logs_the_call_target(make_session):
     s = make_session()
     handle({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "t1", "cwd": ".",

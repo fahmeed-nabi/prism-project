@@ -381,8 +381,8 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             d.add_argument("--from", dest="source", default="runs/full-cc", help="bench out dir")
             d.add_argument("--rep", type=int, help="default: the typical rep (median Prism cost)")
-        if name == "replay":
-            d.add_argument("--speed", type=float, default=1.0)
+        if name != "live":
+            d.add_argument("--speed", type=float, default=1.0, help="times real time")
         if name == "export":
             d.add_argument("--out", default="dist/prism-demo.html", help="the HTML file to write")
         d.set_defaults(fn=_demo)
@@ -400,7 +400,7 @@ def _demo(args: argparse.Namespace) -> int:
 
         from prism.demo.export import export_html
 
-        demo = Demo.replay(args.source, args.task, conditions, args.rep)
+        demo = Demo.replay(args.source, args.task, conditions, args.rep, args.speed)
         demo.results = [Path(r) for r in args.results]
         demo.planner = args.planner
         out = Path(args.out)
@@ -422,7 +422,8 @@ def _demo(args: argparse.Namespace) -> int:
     demo.planner = args.planner
     server = make_server(demo, port=args.port)
     url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"demo on {url}  (space: start, r: reset, 1/2: run/benchmark view; Ctrl+C to quit)",
+    print(f"demo on {url}  (space: start, r: reset, 1/2/3: run/benchmark/real-code view; "
+          "Ctrl+C to quit)",
           flush=True)
     if not args.no_browser:
         webbrowser.open(url)
