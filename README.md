@@ -60,6 +60,9 @@ context_window = 100000
 
 ## Docs
 
+- [How Prism works](docs/how-prism-works.md): the whole project in one document, from the architecture to the results
+- [Giving the demo](docs/demo.md)
+- [Adding a module](docs/adding-a-module.md)
 - [Project plan](docs/prism-project-plan.md)
 - [Proposal (LaTeX)](docs/proposal-revised.tex)
 - [Reports, checkpoints, results](reports/README.md)
