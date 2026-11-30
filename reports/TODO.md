@@ -122,7 +122,8 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done or changed scope. **(spec)
 - [x] Demo replay runs recorded (`runs/demo-recorded`: 3 pairs on `diff_review`, all correct, −27% / −41% / −52%); benchmark view (key 2) with all runs and the module × harness map; [runbook and script](checkpoints/2026-10-21-demo.md); layout checked at 1600×900 and 1280×720
 - [x] Demo rehearsed and given with the replay
 - [ ] Final report
-- [ ] Final presentation + live demo
+- [x] **Final demo** ([runbook](checkpoints/2026-11-30-final-demo.md)): Planner v5 replay at 3× (rep 0, the median pair, −43%), view 2 on v5, a third view "Real code" computed from the slice, reading and masking batches; standalone `dist/prism-demo-final.html`
+- [ ] Final presentation slides (≤10 slides, 9 minutes including the demo)
 - [ ] Results dataset release (configs + results.jsonl + task digests)
 
 ## 7. Housekeeping

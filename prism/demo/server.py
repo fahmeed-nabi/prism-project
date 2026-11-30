@@ -25,7 +25,6 @@ from prism.core.store import Store
 from prism.demo.feed import outcomes, snapshot
 
 PAGE = Path(__file__).with_name("page.html")
-LABELS = {"C0_baseline": "Claude Code", "C0_recheck": "Claude Code", "C0_recheck2": "Claude Code"}
 # One line the audience can read in two seconds; the full prompt is on the page too.
 TITLES = {
     "diff_review": "Find the behavior change hidden in a 3,500 line commit",
@@ -45,7 +44,8 @@ SUMMARIES = {
 
 
 def label(condition: str) -> str:
-    return LABELS.get(condition, "Claude Code + Prism")
+    """Every C0 condition (the baseline and its same-time rechecks) is the unmodified harness."""
+    return "Claude Code" if condition.startswith("C0_") else "Claude Code + Prism"
 
 
 @dataclass

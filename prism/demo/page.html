@@ -147,6 +147,21 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
 .yes { color: var(--ink); font-size: 1.1em; } .no { color: var(--muted); }
 .errors { color: var(--bad); font-size: 14px; }
 
+/* view 3: the same comparison on real repositories, and why it comes out as it does */
+#real { flex: 1 1 0; display: grid; grid-template-columns: 3fr 2fr; gap: 16px; min-height: 0; }
+.rrow { display: grid; grid-template-columns: 15em 1fr; gap: 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.rrow.first { border-top: 2px solid var(--ink); }
+#real > .panel:first-child { display: flex; flex-direction: column; }
+#real-rows { flex: 1; display: flex; flex-direction: column; }
+#real-rows .rrow { flex: 1; }
+.rrow .tname { font-size: clamp(14px, 1.1vw, 18px); }
+.rrow .track { height: 22px; }
+.rbrow { display: grid; grid-template-columns: 1fr 20em; align-items: center; gap: 12px; font-size: 14px; }
+#large-rows .rbrow { grid-template-columns: 1fr 11em; }
+.b.large { background: var(--base); }
+.takeaway { margin-top: 16px; padding: 12px 16px; border-left: 4px solid var(--prism); background: var(--prism-soft);
+            font-size: clamp(14px, 1.1vw, 18px); line-height: 1.45; border-radius: 0 4px 4px 0; }
+
 @media (max-height: 820px) {  /* 720p projectors */
   body { padding: 16px 24px; gap: 8px; }
   .lane { padding: 16px; gap: 8px; }
@@ -154,6 +169,7 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
   .trow { padding: 2px 0; } .bars { gap: 2px; } .track { height: 10px; } .brow { font-size: 12px; }
   .group { margin: 8px 0 2px; } .tname { font-size: 13px; }
   table.cap th, table.cap td { padding: 4px 8px; } table.cap { font-size: 13px; }
+  .rrow { padding: 6px 0; } .rrow .track { height: 14px; } .takeaway { margin-top: 8px; padding: 8px 12px; }
   .panel h2 { font-size: 18px; }
   .brief .task { padding: 8px 16px; } .brief .go { padding: 8px 24px; } .brief .prompt { margin-top: 4px; }
   #go { height: 48px; padding: 0 24px; font-size: 17px; }
@@ -167,7 +183,7 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
     <div class="sub" id="sub">Harness: Claude Code</div>
   </div>
   <div class="meta">
-    <div class="tabs"><button id="tab1" class="on"><kbd>1</kbd>This run</button><button id="tab2"><kbd>2</kbd>All runs</button></div>
+    <div class="tabs"><button id="tab1" class="on"><kbd>1</kbd>This run</button><button id="tab2"><kbd>2</kbd>All runs</button><button id="tab3"><kbd>3</kbd>Real code</button></div>
     <div class="clockrow"><span class="mode" id="mode">Replay</span><span class="t" id="clock">0:00</span></div>
   </div>
 </header>
@@ -194,6 +210,19 @@ table.cap th { border-top: 0; letter-spacing: .08em; }
     <h2>Same modules, any harness</h2>
     <div class="note">Each module declares what it needs; each adapter declares what its harness exposes. A module loads wherever its needs are met.</div>
     <table class="cap" id="cap"></table>
+  </div>
+</section>
+<section id="real" class="hidden">
+  <div class="panel">
+    <h2 id="real-title">Cost vs. the unmodified harness, synthetic and real</h2>
+    <div class="note">Paired change in API-equivalent cost, pooled over every (task, run) pair of a workload, with a 95% bootstrap interval. Faded bars are not significant.</div>
+    <div id="real-rows"></div>
+  </div>
+  <div class="panel">
+    <h2>Why: what the agent reads</h2>
+    <div class="note" id="large-note">Share of tool outputs large enough for a module to act on.</div>
+    <div id="large-rows"></div>
+    <div class="takeaway" id="takeaway"></div>
   </div>
 </section>
 <main id="lanes"></main>
@@ -338,14 +367,15 @@ const STATIC = window.PRISM_STATIC || null;
 let playedFrom = null;
 
 function staticState() {
-  const elapsed = playedFrom == null ? null : (Date.now() - playedFrom) / 1000;
+  const speed = STATIC.speed || 1;
+  const elapsed = playedFrom == null ? null : (Date.now() - playedFrom) / 1000 * speed;
   const lanes = STATIC.lanes.map((l) => {
     if (elapsed == null) return { condition: l.condition, label: l.label, started: false };
     let snap = l.frames[0][1];
     for (const [t, s] of l.frames) { if (t > elapsed) break; snap = s; }
     return { ...snap, condition: l.condition, label: l.label };
   });
-  return { mode: "replay", speed: 1, title: STATIC.title, prompt: STATIC.prompt, model: STATIC.model,
+  return { mode: "replay", speed, title: STATIC.title, prompt: STATIC.prompt, model: STATIC.model,
            started: elapsed != null, elapsed, lanes, errors: [] };
 }
 
@@ -353,10 +383,10 @@ async function tick() {
   let st;
   if (STATIC) st = staticState();
   else try { st = await (await fetch("/state", { cache: "no-store" })).json(); } catch (e) { return; }
-  $("title").textContent = view === 2 ? "Prism Preliminary Results" : st.title;
+  $("title").textContent = VIEW_TITLES[view] || st.title;
   const model = st.model.replace(/^claude-(\w+)-(\d+)-(\d+)$/, (_, f, a, b) => `${f[0].toUpperCase() + f.slice(1)} ${a}.${b}`);
   $("sub").textContent = `Model: ${model} · Harness: Claude Code`;
-  $("sub").classList.toggle("hidden", view === 2);
+  $("sub").classList.toggle("hidden", view !== 1);
   $("mode").innerHTML = st.mode === "live" ? `${ic("live")}Live` : `${ic("replay")}Replay${st.speed !== 1 ? " ×" + st.speed : ""}`;
   $("mode").classList.toggle("live", st.mode === "live");
   const allDone = st.lanes.length && st.lanes.every((l) => l.end);
@@ -381,6 +411,7 @@ const TASK_NAMES = { suite_fix: "Fix bugs behind data-heavy tests", diff_review:
   doc_qa: "Price from a 40K-token handbook", bug_fix: "Fix a failing test suite", log_triage: "Triage an outage from logs",
   sla_credit: "SLA credit from 3 documents", lock_leak: "Find a lock leak in logs", api_changes: "API changes between tags" };
 let view = 1, started = false, overview = null;
+const VIEW_TITLES = { 2: "Every task, every harness", 3: "On real repositories" };
 
 function bar(cell, cls, lo, hi) {
   if (!cell) return `<div class="brow"><div class="track"></div><div class="bval">not run</div></div>`;
@@ -411,27 +442,56 @@ function renderBench(o) {
   const h = o.harness;
   $("cap").innerHTML = `<tr><th>Module</th>${h.harnesses.map((x) => `<th>${esc(x.label)}</th>`).join("")}</tr>`
     + h.modules.map((m) => `<tr><td>${esc(m.label)}</td>${h.harnesses.map((x) => m.support[x.name]
-      ? `<td class="yes">${ic("check", 'aria-label="supported"')}</td>` : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");}
+      ? `<td class="yes">${ic("check", 'aria-label="supported"')}</td>` : '<td class="no">needs tool hooks</td>').join("")}</tr>`).join("");
+  if (o.real) renderReal(o.real);
+}
+
+// -- view 3: the same comparison on real repositories ---------------------------------------------
+const pct = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(Math.round(v))}%`;
+
+function track(v, lo, hi, cls, faded) {
+  const x = (u) => (Math.max(lo, Math.min(hi, u)) - lo) / (hi - lo) * 100, z = x(0), p = x(v);
+  return `<div class="track"><div class="zero" style="left:${z}%"></div>
+    <div class="b ${cls} ${faded ? "ns" : ""}" style="left:${Math.min(z, p)}%;width:${Math.max(Math.abs(p - z), .4)}%"></div></div>`;
+}
+
+function renderReal(r) {
+  $("real-rows").innerHTML = r.rows.map((w, i) => {
+    const who = w.condition === "C2_masking" ? "M2 masking" : r.planner_label;
+    const solved = `${w.success[0]}/${w.pairs} solved (baseline ${w.success[1]})`;
+    return `<div class="rrow ${i === 1 ? "first" : ""}"><div class="tname">${esc(w.label)}</div>
+      <div class="rbrow">${track(w.pct, -70, 110, "planner", !w.significant)}
+      <div class="bval"><b>${pct(w.pct)}</b> [${pct(w.ci[0])}, ${pct(w.ci[1])}]${w.significant ? "" : " n.s."}<br>${esc(who)} · ${solved}</div></div></div>`;
+  }).join("");
+  const reads = r.rows.filter((w) => w.key !== "mask" && w.large_pct != null);
+  $("large-note").textContent = `Share of tool outputs of ${r.large_tokens.toLocaleString("en-US")} tokens or more, the size where a module starts to pay off.`;
+  $("large-rows").innerHTML = reads.map((w, i) => `<div class="rrow ${i === 1 ? "first" : ""}"><div class="tname">${esc(w.label)}</div>
+    <div class="rbrow">${track(w.large_pct, 0, 25, "large", false)}<div class="bval"><b>${w.large_pct < 1 ? w.large_pct.toFixed(1) : Math.round(w.large_pct)}%</b> of ${w.outputs.toLocaleString("en-US")} outputs</div></div></div>`).join("");
+  const syn = r.rows.find((w) => w.key === "synthetic"), mask = r.rows.find((w) => w.key === "mask");
+  $("takeaway").innerHTML = (syn ? `Real agents narrow before they read: a few files of a few hundred lines. With nothing large in the context, Prism has nothing to act on, and its effect is zero within the noise.` : "")
+    + (mask ? ` Masking the history of the longest runs cost <b>${pct(mask.pct)}</b>: every pass rewrote old messages, which forced a full prompt-cache rebuild.` : "");
+}
 
 function layout() {  // view 1 before Start adds the task panel above the (empty) lanes and chart
   $("brief").classList.toggle("hidden", view !== 1 || started);
   $("lanes").classList.toggle("hidden", view !== 1);
   document.querySelector("footer").classList.toggle("hidden", view !== 1);
   $("bench").classList.toggle("hidden", view !== 2);
+  $("real").classList.toggle("hidden", view !== 3);
   $("clock").parentElement.classList.toggle("hidden", view !== 1);
 }
 
 async function setView(v) {
   view = v;
-  $("tab1").classList.toggle("on", v === 1); $("tab2").classList.toggle("on", v === 2);
+  [1, 2, 3].forEach((n) => $("tab" + n).classList.toggle("on", v === n));
   layout();
-  if (v === 2 && !overview) {
+  if (v > 1 && !overview) {
     overview = STATIC ? STATIC.overview : await (await fetch("/overview")).json();
     if (overview) renderBench(overview);
   }
   tick();
 }
-if (location.hash === "#2") setView(2);
+if (location.hash === "#2" || location.hash === "#3") setView(Number(location.hash.slice(1)));
 
 function post(p) {
   if (!STATIC) return fetch(p, { method: "POST" }).then(tick);
@@ -442,11 +502,13 @@ function post(p) {
 $("go").onclick = () => post("/start");
 $("tab1").onclick = () => setView(1);
 $("tab2").onclick = () => setView(2);
+$("tab3").onclick = () => setView(3);
 document.addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); post("/start"); }
   if (e.key === "r" || e.key === "R") post("/reset");
   if (e.key === "1") setView(1);
   if (e.key === "2") setView(2);
+  if (e.key === "3") setView(3);
 });
 tick();
 setInterval(tick, 400);
