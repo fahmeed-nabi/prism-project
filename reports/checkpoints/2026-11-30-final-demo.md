@@ -1,5 +1,7 @@
 # Final demo (about 2:20 of the 9-minute talk)
 
+**Presenter's how-to:** [docs/demo.md](../../docs/demo.md) (setup, keys, what to say, what to do if something breaks). This page keeps the design notes.
+
 The final presentation is 9 minutes including the demo, at most 10 slides, with a hard stop. The demo takes about 2:20, leaving about 6:30 for slides. It replaces the checkpoint demo ([2026-10-21-demo.md](2026-10-21-demo.md)) in three ways: the replay is **Planner v5**, the benchmark view shows v5 on all eight tasks, and a third view puts the **real-repository results** next to the synthetic ones.
 
 ## What to open
