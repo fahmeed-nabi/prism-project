@@ -1,1 +1,1 @@
-"""Layer A proxy (Anthropic + OpenAI-compatible), telemetry, and pricing tables."""
+"""Layer A: Anthropic-compatible reverse proxy, usage extraction and pricing tables."""
